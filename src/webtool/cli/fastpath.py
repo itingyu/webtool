@@ -30,23 +30,8 @@ HELP = '''网页搜索与内容获取工具
 '''
 
 def help_text():
-    """顶层帮助; ask / zen 需大模型, 默认关闭时不出现"""
-    from webtool.core.features import llm_enabled
-    if not llm_enabled():
-        return HELP
-    lines = HELP.splitlines()
-    out = []
-    for line in lines:
-        if '看热榜' in line:
-            out.append(line)
-            out.append('  问问题    ask <问题>            先检索再答, 每条结论带来源')
-        elif line.strip().startswith('搜索  search'):
-            out.append(line.rstrip() + '  ask')
-        elif line.strip().startswith('其他  render'):
-            out.append(line.replace('其他  render', '其他  zen  render', 1))
-        else:
-            out.append(line)
-    return '\n'.join(out) + '\n'
+    """顶层帮助 (纯文本; 不用 typer 的 rich 渲染)"""
+    return HELP
 
 
 def wants_help(argv):

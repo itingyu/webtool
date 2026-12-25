@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from webtool.cli._bridge import cli_json
 from webtool.core import links as _lk
-from webtool.core import paths as _paths
+from webtool import paths as _paths
 
 def _save_dir(args, cfg, seed):
     """存档目录: --no-save → None; -s 显式 → 原样; 否则 crawl_dir/<站点>-<时间>

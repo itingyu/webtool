@@ -61,7 +61,7 @@ def build_opener(proxy=None, cookie_jar=None, url=None, verify=None,
     proxy='auto' 交给 netx 问路由表 (域名/IP/端口规则、命名代理)。此前这里
     只做 resolve_auth (补密码), 不认 'auto', 于是 'auto' 会被当成代理主机名
     装进 ProxyHandler —— 每个请求都 DNS 失败, 而且报的是"无法解析 auto",
-    完全指不到真实原因。走 build_opener 的通道 (zen / sogou / gnews /
+    完全指不到真实原因。走 build_opener 的通道 (sogou / gnews /
     mcpclient) 都会中招, 所以归一放在这里而不是各调用方。
     url 给了才能问规则; 没给则无法判断 (预热/探活场景), 按直连处理。
     """

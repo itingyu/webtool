@@ -8,12 +8,13 @@ rsshub_routes.json, TTL 7 天。
 import json
 import re
 import time
-from pathlib import Path
 
 from webtool.radar.template import parse_params
 
 ROUTES_URL = 'https://docs.rsshub.app/routes.json'
-ROUTES_FILE = Path.home() / '.webtool' / 'cache' / 'rsshub_routes.json'
+from webtool.paths import user_path
+
+ROUTES_FILE = user_path('cache', 'rsshub_routes.json')
 ROUTES_TTL = 7 * 86400
 
 

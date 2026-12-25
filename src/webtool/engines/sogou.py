@@ -138,9 +138,8 @@ def _mobile_search(q, max_results, proxy, timeout, _inner=False,
         try:
             # impersonate 与 UA 档案同源: Android UA 必须配 chrome131_android
             # TLS 指纹 (桌面 chrome131 TLS + Android UA 是自曝组合)
-            s = transport._cr.Session(impersonate='chrome131_android',
-                                      proxy=px or None,
-                                      # 证书策略跟其他通道同一份决定, 别让这条腿自己挑根
+            # 证书策略跟其他通道同一份决定, 别让这条腿自己挑根
+            s = transport.session_for('chrome131_android', proxy=px,
                                       verify=tls.policy(M_ENDPOINT))
             transport.warm_session(s, M_HOME, timeout=timeout, profile=prof)
             if attempt:

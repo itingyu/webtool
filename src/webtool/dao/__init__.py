@@ -8,7 +8,7 @@
 `net/transport.py` 与 `net/captcha.py` —— 把 dao 放在 net 之上会让 net 反向依赖
 上层。持久化原语必须待在网络底座之下, 这是依赖图决定的, 不是图好看决定的。
 
-  cache.py       磁盘缓存: 分桶 TTL (search/fetch/resolve/hot/zen)
+  cache.py       磁盘缓存: 分桶 TTL (search/fetch/resolve/hot)
   state.py       跨进程状态: cookie jar / 熔断器计数
   checkpoint.py  批任务断点: 已完成条目落盘, 重跑跳过
 """

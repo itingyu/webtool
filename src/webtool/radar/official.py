@@ -7,7 +7,6 @@
 import json
 import re
 import time
-from pathlib import Path
 
 from webtool.radar.instances_cfg import default_instances
 from webtool.radar.instances import instances
@@ -17,7 +16,9 @@ from webtool.core.resilient import MAX_WORKERS as _MAX_W
 
 # 官方 feed 探测
 
-OFFICIAL_FILE = Path.home() / '.webtool' / 'cache' / 'official_feeds.json'
+from webtool.paths import user_path
+
+OFFICIAL_FILE = user_path('cache', 'official_feeds.json')
 OFFICIAL_TTL = 7 * 86400
 
 # 常见的官方 feed 路径。顺序即优先级 —— /feed 最常见。

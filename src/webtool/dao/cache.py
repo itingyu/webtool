@@ -9,10 +9,11 @@ import os
 import time
 
 from webtool.core.logging import get_logger
+from webtool.paths import user_path
 
 logger = get_logger(__name__)
 
-TTL = {'search': 60, 'fetch': 10, 'resolve': 600, 'hot': 120, 'zen': 604800}
+TTL = {'search': 60, 'fetch': 10, 'resolve': 600, 'hot': 120}
 
 
 def _ttl(cfg, bucket):
@@ -37,8 +38,17 @@ def enabled(cfg):
     return str(v).strip().lower() in ('on', 'true', '1', 'yes', '开')
 
 
+def _cache_root(cfg):
+    """缓存根目录: 配置里的 cache_dir 优先, 否则用户目录下的 cache/
+
+    走 core.paths 而不是各写一遍 expanduser('~/.webtool/cache') —— 后者
+    忽略 WEBTOOL_DIR, 测试就会往真实 HOME 里写缓存。
+    """
+    return cfg.get('cache_dir') or str(user_path('cache'))
+
+
 def _path(cfg, bucket, key):
-    d = os.path.join(cfg.get('cache_dir') or os.path.expanduser('~/.webtool/cache'), bucket)
+    d = os.path.join(_cache_root(cfg), bucket)
     os.makedirs(d, exist_ok=True)
     h = hashlib.sha256(key.encode('utf-8')).hexdigest()[:24]
     return os.path.join(d, h + '.json')
@@ -72,14 +82,14 @@ def put(cfg, bucket, key, value):
 
 def clear(cfg):
     import shutil
-    d = cfg.get('cache_dir') or os.path.expanduser('~/.webtool/cache')
+    d = _cache_root(cfg)
     if os.path.isdir(d):
         shutil.rmtree(d)
         return True
     return False
 
 def info(cfg):
-    d = cfg.get('cache_dir') or os.path.expanduser('~/.webtool/cache')
+    d = _cache_root(cfg)
     n = 0
     size = 0
     for root, _, files in os.walk(d):

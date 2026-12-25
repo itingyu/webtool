@@ -38,11 +38,15 @@ cryptography 为软依赖: 没装时本模块**只保留脱敏与引用解析**,
 """
 import os
 import stat
-from pathlib import Path
 from urllib.parse import quote
 
-USER_DIR = Path(os.environ.get('WEBTOOL_DIR', '~/.webtool')).expanduser()
-KEY_PATH = USER_DIR / 'secret.key'
+from webtool.paths import UserDir
+
+USER_DIR = UserDir()
+
+def key_path():
+    """主密钥文件路径 (现算: 运行中改 WEBTOOL_DIR 也生效)"""
+    return USER_DIR / 'secret.key'
 ENV_KEY = 'WEBTOOL_SECRET_KEY'
 PREFIX = 'enc:v1:'          # 版本标记: 换算法时靠它区分老密文
 
@@ -69,23 +73,23 @@ def load_key(create=True):
     env = os.environ.get(ENV_KEY)
     if env:
         return env.strip().encode() if isinstance(env, str) else env
-    if KEY_PATH.exists():
-        data = KEY_PATH.read_bytes().strip()
+    if key_path().exists():
+        data = key_path().read_bytes().strip()
         if not data:
             raise SecretError(
-                f'密钥文件为空: {KEY_PATH}\n'
+                f'密钥文件为空: {key_path()}\n'
                 f'处理: 删除该文件重新生成, 或设 {ENV_KEY} 环境变量')
         return data
     if not create:
         raise SecretError(
-            f'没有主密钥: {KEY_PATH} 不存在\n'
+            f'没有主密钥: {key_path()} 不存在\n'
             f'处理: 设 {ENV_KEY} 环境变量, 或让首次 set 自动生成')
     from cryptography.fernet import Fernet
     USER_DIR.mkdir(parents=True, exist_ok=True)
     key = Fernet.generate_key()
-    KEY_PATH.write_bytes(key)
+    key_path().write_bytes(key)
     try:
-        os.chmod(KEY_PATH, stat.S_IRUSR | stat.S_IWUSR)   # 0400
+        os.chmod(key_path(), stat.S_IRUSR | stat.S_IWUSR)   # 0400
     except OSError:
         pass                                        # 某些文件系统不支持 chmod
     return key
@@ -123,7 +127,7 @@ def decrypt(blob):
     except InvalidToken as e:
         raise SecretError(
             f'密文解不开 (密钥不匹配或密文已损坏)\n'
-            f'处理: 密钥在 {ENV_KEY} 环境变量或 {KEY_PATH}; '
+            f'处理: 密钥在 {ENV_KEY} 环境变量或 {key_path()}; '
             f'若换过密钥, 重新执行 webtool proxy setpass 写入密文') from e
     except UnicodeDecodeError as e:
         raise SecretError('密文解出的不是合法 UTF-8 文本, 已损坏') from e
@@ -213,7 +217,7 @@ def resolve_auth(url):
         hint = ''
         if broken:
             hint = ('\n另有条目解密失败 (密钥不匹配?): 密钥看 '
-                    f'{ENV_KEY} 环境变量或 {KEY_PATH}')
+                    f'{ENV_KEY} 环境变量或 {key_path()}')
         raise SecretError(
             f'代理 {userinfo}@{host.split(":")[0]} 需要密码, '
             f'但保险库里没有 "{userinfo}" 与 "{userinfo}@{host}"\n'
@@ -310,11 +314,11 @@ def status():
             users = list((cfg.get('proxy_auth') or {}).keys())
         except (ValueError, OSError):
             users = []
-    key_src = f'${ENV_KEY}' if os.environ.get(ENV_KEY) else str(KEY_PATH)
+    key_src = f'${ENV_KEY}' if os.environ.get(ENV_KEY) else str(key_path())
     return {
         'crypto': 'fernet (AES-128-CBC+HMAC)' if have_crypto() else '未安装 cryptography',
         'key_file': key_src,
-        'key_exists': bool(os.environ.get(ENV_KEY) or KEY_PATH.exists()),
+        'key_exists': bool(os.environ.get(ENV_KEY) or key_path().exists()),
         'users': users,
         'note': '配置文件只存密文; 出网时才在内存解密',
     }

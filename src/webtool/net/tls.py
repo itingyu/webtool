@@ -113,9 +113,9 @@ def _as_bool(v, default=True):
 
 
 def _stamp():
-    from webtool.net.proxy.store import CONFIG_PATH
+    from webtool.net.proxy.store import config_path
     try:
-        st = os.stat(CONFIG_PATH)
+        st = os.stat(config_path())
         return (st.st_mtime_ns, st.st_size)
     except OSError:
         return None

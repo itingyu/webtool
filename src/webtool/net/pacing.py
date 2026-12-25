@@ -22,9 +22,9 @@ def _cfg_timeout():
     带 mtime 缓存: 每请求都要问一次, 不能每请求读盘。配置改了就自动失效。
     """
     global _CFG_CACHE
-    from webtool.net.proxy.store import CONFIG_PATH
+    from webtool.net.proxy.store import config_path
     try:
-        st = os.stat(CONFIG_PATH)
+        st = os.stat(config_path())
         stamp = (st.st_mtime_ns, st.st_size)
     except OSError:
         stamp = None

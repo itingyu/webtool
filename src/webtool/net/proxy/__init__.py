@@ -1,7 +1,7 @@
 """代理与全局配置 (原 net/proxy.py, 按职责拆子包)
 
 对外接口保持不变: `from webtool.net import proxy; proxy.load_config()` /
-`proxy.handle(args, cfg)` / `proxy.CONFIG_PATH` 等照常可用, 本 __init__ 再导出。
+`proxy.handle(args, cfg)` / `proxy.config_path()` 等照常可用, 本 __init__ 再导出。
 
 子模块:
   store      config.json 读写 + 代理 URL 原语 + 遗留键迁移 (可复用, 不认识 CLI)
@@ -28,7 +28,7 @@ from webtool.net.proxy.rules_cli import (
     _ruleadd as _ruleadd, _ruledel as _ruledel, _rules as _rules,
     _rules_path as _rules_path, _save_rules as _save_rules, _tidy as _tidy)
 from webtool.net.proxy.store import (
-    CONFIG_PATH as CONFIG_PATH, DEFAULTS as DEFAULTS, _KNOWN as _KNOWN,
+    config_path as config_path, DEFAULTS as DEFAULTS, _KNOWN as _KNOWN,
     _LEGACY_KEYS as _LEGACY_KEYS, _MIGRATION_NOTES as _MIGRATION_NOTES,
     _migrate_legacy_config as _migrate_legacy_config,
     _norm_proxy_url as _norm_proxy_url, _read_json as _read_json,
@@ -37,7 +37,7 @@ from webtool.net.proxy.store import (
     proxy_url_parts as proxy_url_parts, save_config as save_config)
 
 __all__ = [
-    'CONFIG_PATH', 'DEFAULTS', 'USER_DIR', '_KNOWN', '_LEGACY_KEYS',
+    'config_path', 'DEFAULTS', 'USER_DIR', '_KNOWN', '_LEGACY_KEYS',
     '_MIGRATION_NOTES', 'handle', 'hostport_of', 'load_config',
     'proxy_url_parts', 'save_config',
 ]

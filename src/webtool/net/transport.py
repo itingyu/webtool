@@ -14,9 +14,55 @@ import time
 import urllib.error
 import urllib.parse
 
-from curl_cffi import requests as _cr
-from curl_cffi.requests.exceptions import CertificateVerifyError
-HAS_CFFI = True
+# curl_cffi 是重依赖 (实测 import 667ms), 而只有真正发请求才用得上 ——
+# 放到首次使用时再导入, `webtool --help` / `config get` 这类纯命令不用付这笔钱。
+#
+# 麻烦在 `except CertificateVerifyError` 要求 import 时名字就存在。这里先放
+# 一个占位类, 并在首次真正导入 curl_cffi 时把真类**替换进模块全局** ——
+# except 子句是按名字在运行时 LOAD_GLOBAL 查的, 所以替换后立刻生效。
+HAS_CFFI = None            # None = 还没探; True/False = 已探明
+_cr = None
+
+
+class CertificateVerifyError(Exception):
+    """占位; 首次导入 curl_cffi 后会被替换成它的真异常类"""
+
+
+def is_cffi_available():
+    """curl_cffi 能不能用 (首次调用时才真正 import)"""
+    global _cr, HAS_CFFI, CertificateVerifyError
+    if HAS_CFFI is None:
+        try:
+            from curl_cffi import requests as cr
+            from curl_cffi.requests.exceptions import (
+                CertificateVerifyError as _RealCV)
+            _cr = cr
+            CertificateVerifyError = _RealCV      # 覆盖占位, 让 except 抓到真类
+            HAS_CFFI = True
+        except Exception:                      # noqa: BLE001 缺 so/没装都算不可用
+            HAS_CFFI = False
+    return HAS_CFFI
+
+
+def session_for(impersonate, proxy=None, verify=None):
+    """造一个带指纹的 cffi 会话 (给需要自建通道的引擎用)
+
+    存在的意义: 引擎不该 `_require_cffi().Session(...)` 自己拼 —— 那样
+    curl_cffi 什么时候导入、证书策略取哪份、trust_env 关没关, 每个引擎都
+    会各写一遍并且逐渐走样。
+    """
+    return _require_cffi().Session(impersonate=impersonate,
+                                   proxy=proxy or None,
+                                   trust_env=False,
+                                   verify=verify)
+
+
+def _require_cffi():
+    """取 curl_cffi.requests 模块; 不可用就抛 ImportError 让上层降级"""
+    if not is_cffi_available():
+        raise ImportError('curl_cffi 不可用')
+    return _cr
+
 
 logger = logging.getLogger(__name__)
 
@@ -117,15 +163,18 @@ def _new_session(profile_name, proxy=None, engine=None, url=None):
         p = _profile(profile_name)
     # trust_env=False: curl_cffi 默认读 http_proxy/https_proxy, 于是'直连' 的主机
     # 会被环境变量送去代理 —— 线路只认配置文件, 不信环境
-    s = _cr.Session(impersonate=p['impersonate'], proxy=proxy or None,
+    s = _require_cffi().Session(impersonate=p['impersonate'], proxy=proxy or None,
                     trust_env=False)
     if engine:
         for c in state.load_cookies(engine):
             try:
                 s.cookies.set(c['name'], c['value'], domain=c.get('domain'),
                               path=c.get('path') or '/')
-            except Exception:
-                pass
+            except Exception as e:            # noqa: BLE001
+                # 不中断建会话, 但必须留痕: 这里静默的话, 症状是"登录态莫名
+                # 丢失/某些站一直要验证", 从结果根本倒推不到 cookie 没设进去。
+                logger.debug('transport | cookie 设置失败 engine=%s name=%s: %s',
+                             engine, c.get('name'), e)
     return s, p
 
 
@@ -427,9 +476,9 @@ def open_stream(url, *, kind='nav', referer=None, proxy=None, timeout=None,
         return r, r.status_code, 'cffi', _lower_keys(r.headers)
     except CertificateVerifyError as e:
         raise TlsError(_tls_msg(url, verify, e)) from e
-    except Exception:
+    except Exception as e:                    # noqa: BLE001
         # cffi 崩了 (缺 so/证书栈异常) 才走 urllib 全指纹兜底, 跟 _get_once 同策略
-        pass
+        logger.debug('transport | cffi 通道失败, 降级 urllib url=%s: %r', url, e)
     from webtool.net.http import http_open
     h = headers_for(kind, url, referer=referer, lang=lang, full=True, extra=headers)
     r = http_open(url, proxy='direct' if proxy == 'direct' else proxy_arg,
@@ -650,8 +699,10 @@ def _request_once(method, url, *, kind='api', referer=None, proxy=None, timeout=
             return Resp(r, 'cffi')
         except CertificateVerifyError as e:
             raise TlsError(_tls_msg(url, verify, e)) from e
-        except Exception:                      # noqa: BLE001 换 urllib 兜底
-            pass
+        except Exception as e:                 # noqa: BLE001 换 urllib 兜底
+            # 这条降级以前是完全静默的, 于是"指纹其实一次没生效、全靠 urllib
+            # 裸奔"这种问题只有靠抓包才看得出来
+            logger.debug('transport | cffi 请求失败, 降级 urllib url=%s: %r', url, e)
     body = data
     if json_body is not None:
         import json as _json

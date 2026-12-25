@@ -91,7 +91,7 @@ flowchart LR
 | `rules.json` | 出网规则：代理分流、TLS、指纹、pkg 域名表 |
 | `config.json` | 运行时参数（`cache_dir`、超时、降级梯步数等） |
 | `feeds.json` | 订阅源 |
-| `instances.json` / `mcp.json` / `zen.json` | 模型、MCP、zen 通道配置 |
+| `instances.json` / `mcp.json` | RSSHub 实例、MCP 端点 |
 
 环境变量：
 

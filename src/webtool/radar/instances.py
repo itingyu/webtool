@@ -7,12 +7,13 @@ data/instances.json (用户可用 ~/.webtool/instances.json 覆盖)。
 import json
 import re
 import time
-from pathlib import Path
 
 from webtool.radar.instances_cfg import PROBE_ROUTE, default_instances
 from webtool.radar.race import race
 
-INSTANCES_FILE = Path.home() / '.webtool' / 'cache' / 'rsshub_instances.json'
+from webtool.paths import user_path
+
+INSTANCES_FILE = user_path('cache', 'rsshub_instances.json')
 INSTANCES_TTL = 3600
 
 

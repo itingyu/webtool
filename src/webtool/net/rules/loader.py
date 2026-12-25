@@ -66,7 +66,7 @@ def _cfg_stamp(cfg):
     """配置文件 + 规则文件的指纹, 任一变了就重建 Router"""
     import webtool.net.proxy as _px
     st = []
-    for p in (_px.CONFIG_PATH, _rules_file_of(cfg)):
+    for p in (_px.config_path(), _rules_file_of(cfg)):
         try:
             s = os.stat(p)
             st.append((p, s.st_mtime_ns, s.st_size))

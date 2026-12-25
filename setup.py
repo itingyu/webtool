@@ -14,12 +14,14 @@ seed 里缺的项并进去, 所以就算安装期没落地 (如直接拷 wheel �
 """
 import json
 import os
-import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SEED = os.path.join(HERE, 'src', 'webtool', 'data', 'feeds.seed.json')
-TARGET_DIR = os.path.expanduser('~/.webtool')
+# 用户目录与运行时一致 (core.paths.user_dir): 尊重 WEBTOOL_DIR,
+# 否则打包/测试安装时会把种子文件落到真实 HOME 里
+TARGET_DIR = os.path.expanduser(
+    os.environ.get('WEBTOOL_DIR') or '~/.webtool')
 TARGET = os.path.join(TARGET_DIR, 'feeds.json')
 
 

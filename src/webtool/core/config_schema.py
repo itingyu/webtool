@@ -137,9 +137,6 @@ KEYS = {
     'default_format': _enum_key(
         None, '默认输出格式', 'json / text / markdown',
         ('json', 'text', 'markdown')),
-    'llm': _enum_key(
-        'off', '大模型功能开关', 'on / off (默认 off)',
-        ('on', 'off')),
     'cache': _enum_key(None, '缓存开关', 'on / off', ('on', 'off')),
     'crawl_dir': Key(
         str(USER_DIR / 'crawl'), '爬取存档根目录',
@@ -151,7 +148,7 @@ KEYS = {
     'cache_ttl': Key(
         {}, '分桶缓存 TTL 秒覆盖',
         '按桶名设: webtool config set cache_ttl.search=30 '
-        '(桶: search/fetch/resolve/hot/zen)', TEXT, None, None, False),
+        '(桶: search/fetch/resolve/hot)', TEXT, None, None, False),
     'extract': _enum_key(
         'auto', '正文提取器',
         'auto=内容层择优 (默认, 最干净) / trafilatura / readability / '
@@ -254,7 +251,7 @@ DEFAULTS = {k: v.default for k, v in KEYS.items()}
 DYNAMIC = {
     'cache_ttl.<bucket>': ('分桶缓存 TTL 秒覆盖',
                            '<bucket>=<sec>, 如 cache_ttl.search=30 '
-                           '(桶: search/fetch/resolve/hot/zen)'),
+                           '(桶: search/fetch/resolve/hot)'),
 }
 
 # 类型名 → cli/config.py 曾经用的 typ (bool 不再用: 全仓没有布尔型键)
@@ -293,7 +290,7 @@ def validate(key, value):
         bucket = key.split('.', 1)[1]
         if not bucket or '<' in bucket or '>' in bucket:
             return False, ('桶名要写实际名字, 不能照抄占位符: 如 '
-                           'cache_ttl.search=30 (桶: search/fetch/resolve/hot/zen/引擎名)')
+                           'cache_ttl.search=30 (桶: search/fetch/resolve/hot/引擎名)')
         return True, value                     # 复合键: 桶名自由, 值按原样
     spec = KEYS.get(key)
     if spec is None or not spec.cli:

@@ -62,13 +62,11 @@ webtool uninstall --purge-data --yes   # 连配置/凭据/缓存一起删 (缺 -
 | 命令 | 用途 |
 |---|---|
 | `search` | 多引擎网页搜索（含 exa/parallel/firecrawl 语义搜索） |
-| `ask` | 先检索再回答，每条结论带来源（默认关闭） |
 | `site` | 站内搜索（单站点内部检索，独立于搜索引擎） |
 | `fetch` | 抓 URL 提取正文；二进制直接下载 |
 | `crawl` | 站内定向爬取；默认落盘到 `crawl_dir`（`~/.webtool/crawl`） |
 | `rank` | 榜单聚合：19 个热榜源 |
 | `feed` | RSS/Atom 订阅抓取，含 RSSHub 路由库查询 |
-| `zen` | OpenCode Zen 免费层对话，无需 key（默认关闭） |
 | `mcp` | 通用 MCP 客户端 |
 | `proxy` | 代理配置、凭据、按域名/IP/端口分流 |
 | `pkg` | 包管理器/git 等命令透传，线路按规则表换算成环境变量 |
@@ -198,58 +196,6 @@ webtool site juejin Python -f json
 - `search -s <站点>` 会明确报错并提示改用 `site`，不再自动混用
 
 自定义站点放 `~/.webtool/sites/*.json`（格式见 [docs/custom-sites.md](docs/custom-sites.md)）。
-
-## zen
-
-> `ask` / `zen` 需要调用外部模型，默认关闭。启用：`webtool config set llm on`。
-
-OpenCode Zen 免费层对话，OpenAI 兼容协议，公开模式无需 key。
-
-```bash
-webtool zen "问题"                        # 等同 zen chat
-webtool zen chat "问题" --model <id>      # 指定模型
-webtool zen chat "问题" --system "只回 JSON"
-webtool zen chat "问题" --tools all       # min(默认)/all/逗号清单
-webtool zen chat "问题" --think high      # off/low/medium/high
-webtool zen chat "问题" --max-tokens 8000
-webtool zen chat "问题" --no-sticky       # 每次换会话 id
-webtool zen chat "问题" --no-stream       # 一次性输出
-webtool zen models                        # 模型清单
-webtool zen models --free                 # 只列免费层
-webtool zen models --free --check         # 真调验证免费层
-webtool zen models --check-all            # 连收费模型一起验
-webtool zen debug "问题"                  # 打印将发出的请求, 不出网
-webtool zen debug "问题" --show headers   # request(默认)/headers/body/text
-webtool zen sessions                      # 列保存的会话 (不联网)
-webtool zen sessions --clear notes        # 删指定会话
-webtool zen limits                        # 看记住的模型输出上限
-webtool zen limits --forget --model <id>
-```
-
-### zen agent（多轮工具循环）
-
-```bash
-webtool zen agent "这个仓库是干什么的"        # 默认 read,glob,grep,websearch,webfetch
-webtool zen agent "查一下今天有什么新闻"
-webtool zen agent "看看分层对不对" -w .       # 工作空间 = 当前目录
-webtool zen agent "继续" --continue           # 接最近一条会话
-webtool zen agent "刚才那个再说细点" --session notes
-webtool zen agent "问题" --max-steps 40       # 放宽轮数 (默认 20)
-webtool zen agent "问题" --tools read,grep    # 只给这几个工具
-webtool zen agent "问题" --max-chars 4000     # 单次工具输出回喂上限
-```
-
-- **只读 + web 类工具**：`read` / `glob` / `grep` / `websearch` / `webfetch`。`websearch`/`webfetch` 走本仓 search / fetch 管线
-- **`bash` / `write` / `edit` 未实现**：模型调用会收到“不可用”的工具结果，不会静默忽略
-- **工作空间是边界**：`-w/--workspace` 默认当前目录，`read`/`glob`/`grep` 只能解析其内部路径；工作空间里的 `AGENTS.md` 会并进 system prompt
-- **会话落盘**：`--session <名>` 存 `~/.webtool/zen_sessions/<名>.json`，每轮存一次；`--continue` 接最近一条
-- 到 `--max-steps` 仍要工具会如实报停（`stopped_by_limit`），不假装答完
-- 模型上下架频繁，先 `zen models --free` 再用；清单按命名约定推免费层，`--check` 真调才算数
-- `--think` 原样透传上游 `reasoning_effort`，被拒会自动去掉该字段重试一次
-- 管道或 `-f json` 时一次性输出；`--no-reasoning` 只要答案
-- 默认值写 `~/.webtool/zen.json` 的 `zen` 段（`model` / `max_tokens` / `reasoning_effort` / `system` / `tools` / `tool_choice` / `live` / `extra_body`），优先级 命令行 > zen.json > 内置；换端点改 `chat_url` / `models_url`
-- **模型输出上限会被记住**：`~/.webtool/zen_limits.json`，下次按上限发；`zen limits` 查看，`--forget` 清除
-- `usage_available: false` 且 `ok: true` = 调用成功但端点不给用量统计；429 按指数退避重试（`--retries`）
 
 ## mcp
 
@@ -405,7 +351,6 @@ webtool pkg --proxy tokyo git pull
 
 ```bash
 webtool config list|get|set|unset      # default_engines/extract/market/timeout/cache/ssl_verify/...
-webtool config set llm on|off            # 大模型功能开关, 默认 off
 webtool plugins list|check|reload|enable|disable
 webtool config cache info|clear          # HTTP 缓存
 webtool config blocklist show|add|remove|reset  # 低质站黑名单
@@ -496,11 +441,11 @@ python3 scripts/gen_requirements.py    # pyproject.toml 是依赖唯一权威; �
                                        # 与 requirements.lock (钉死当前已装版本, 复现: pip install -r requirements.lock)
 python3 scripts/audit_deps.py          # 查 import 了却没声明的依赖
 python3 -m pytest tests -q             # 手写脚本以子进程方式逐个跑 (tests/check_all_scripts.py)
-ruff check src tests                   # 门禁: E9 + F 全开 (含 F401)
+ruff check .                           # 门禁: E9 + F 全开 (含 F401); 全仓, 含 setup.py
 ```
 
 新增模块后**必须重装**（`pip install --force-reinstall --no-deps .`，**不要 `-e`**）——源码目录只是开发时的临时视图，正式装要落成 site-packages 里的独立一份；否则 CLI 报"装包不完整"。
 分层守卫钉在 `tests/test_layering.py`（含函数内延迟 import 的 ast 扫描）：依赖反向、
 `sources/` 越层、注册表与实现漂移都会当场红。
 
-代码分层 `cli` → `feeds`/`radar`/`zen` → `pipeline`/`render` → `net`/`engines` → `core`，只允许向下依赖。改代码前读 [docs/coding-standard.md](docs/coding-standard.md)，架构见 [docs/design.md](docs/design.md)，站点/订阅扩展见 [docs/custom-sites.md](docs/custom-sites.md)。
+代码分层 `cli` → `feeds`/`radar` → `pipeline`/`render` → `net`/`engines` → `core`，只允许向下依赖。改代码前读 [docs/coding-standard.md](docs/coding-standard.md)，架构见 [docs/design.md](docs/design.md)，站点/订阅扩展见 [docs/custom-sites.md](docs/custom-sites.md)。

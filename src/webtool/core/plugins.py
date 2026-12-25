@@ -64,10 +64,13 @@ from pathlib import Path
 
 from webtool.core import config_data
 from webtool.core import external, jsonfmt
+from webtool.paths import user_path
 
 DATA_DIR = config_data.DATA_DIR          # 打包数据在包根 webtool/data/
-PLUGIN_DIR = Path(os.environ.get('WEBTOOL_PLUGIN_DIR',
-                                 os.path.expanduser('~/.webtool/plugins')))
+# 插件目录: WEBTOOL_PLUGIN_DIR 显式指定优先, 否则用户目录下的 plugins/
+# (走 core.paths: 写死 ~/.webtool 会忽略 WEBTOOL_DIR, 测试隔离就失效了)
+PLUGIN_DIR = Path(os.environ.get('WEBTOOL_PLUGIN_DIR')
+                  or str(user_path('plugins')))
 
 # 统一信封字段 (不属于类别专属参数, 不并入 params)
 ENVELOPE_KEYS = frozenset({'entry', 'module', 'kind', 'desc', 'version',
@@ -193,6 +196,7 @@ class Registry:
         self.kind = kind
         self._code = {}          # name -> {'fn': 函数或 'mod:attr', 'meta': {...}}
         self._state = {}         # name -> {'state': ..., 'error': ..., 'instance': ...}
+        self._items_cache = None  # (stamp, 已排序的 name->spec)
 
     # 注册
 
@@ -216,7 +220,23 @@ class Registry:
 
         enabled_only=False 时连 `enabled: false` 的条目一并给出 —— 给"要知道
         哪些被显式停用"的调用方用 (默认过滤会让停用信息消失)。
+
+        带缓存: 合并 + 逐条 normalize + 解析 entry(import_module) 是重活,
+        而一次搜索里这张表要被问几十次 (实测 33 次) —— 不缓存就是白干。
+        缓存键 = (清单指纹, 代码注册表版本): 改了清单或注册了新插件自动失效。
         """
+        cfg = self._config()
+        cached = self._items_cache
+        # 缓存键: 清单对象身份 + 代码注册表规模。
+        # 身份比较 (is) 而非 id() 比较: 缓存里持有 cfg 的引用, 它就不会被回收,
+        # 地址也就不会被复用 —— id() 复用会拿旧表冒充新表。
+        if (cached is not None and cached[0] is cfg
+                and cached[1] == self._code_size()):
+            base = cached[2]
+            if enabled_only:
+                # 只给启用中的: 从全表里筛, 别在原表上就地删
+                return {n: s for n, s in base.items() if s.get('enabled', True)}
+            return base        # 全给 (含 enabled:false, 停用信息不能丢)
         out = {}
         for name, rec in self._code.items():
             raw = dict(rec['meta'])
@@ -225,7 +245,7 @@ class Registry:
             else:
                 raw['fn'] = rec['fn']
             out[name] = normalize(raw, self.kind, name)
-        for name, meta in self._config().items():
+        for name, meta in cfg.items():
             spec = out.get(name)
             merged = dict(spec) if spec is not None else dict(meta or {})
             if spec is not None:
@@ -238,10 +258,20 @@ class Registry:
             if (self.kind != 'interceptor' and not spec.get('fn')
                     and external.is_external(spec)):
                 spec['fn'] = _external_for(name, self.kind, spec)
+        out = dict(sorted(out.items(),
+                          key=lambda kv: (kv[1].get('priority', 100),)))
+        # 缓存一律存**全表**: 若把 enabled_only=True 过滤后的结果存进去,
+        # 之后 enabled_only=False 的调用 (要读"哪些被显式停用") 就永远拿不到
+        # 停用条目 —— captcha 停用不生效就是这么来的。
+        self._items_cache = (cfg, self._code_size(), out)
         if enabled_only:
-            out = {n: s for n, s in out.items() if s.get('enabled', True)}
-        return dict(sorted(out.items(),
-                           key=lambda kv: (kv[1].get('priority', 100),)))
+            return {n: s for n, s in out.items() if s.get('enabled', True)}
+        return out
+
+    def _code_size(self):
+        """代码注册表的规模指纹 (注册/注销插件后表要重建)"""
+        return (len(self._code),
+                sum(len(v or {}) for v in self._code.values()))
 
     def _config(self):
         """清单数据 (内置+用户), 走 config_data 的 mtime 缓存 —— 改了自动重读"""

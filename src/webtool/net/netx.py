@@ -14,7 +14,7 @@
 抓取、feeds、MCP、LLM、探活)。仅存的例外:
 
 - `net/http.py` — urllib 通道本体: transport 的备胎 (cffi 崩了才走)
-- `cli/zenproto.py` — LLM 流式直连 (http.client, 要拿裸流)
+- 无 (LLM 流式直连已随 zen 功能移除)
 - `pip` / `git` 子进程 (pkg / upgrade) — 环境变量代理, 判定在 upgrade 那边
 
 清单钉在 `tests/test_netx.py` 的 "出网原语必须登记" 一节: 新增 `requests.` /

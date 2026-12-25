@@ -5,10 +5,13 @@
 
 **任何输出与报错一律脱敏** (secrets_store.redact)。
 """
+import copy
 import json
 import logging
 import os
 import re
+import sys
+from types import ModuleType
 from urllib.parse import unquote
 
 from webtool.core import config_schema as _schema
@@ -21,7 +24,80 @@ _WARNED_KEYS = set()
 from webtool.core.secrets_store import redact, store_password
 
 
-CONFIG_PATH = str(USER_DIR / 'config.json')
+# 显式覆盖位: None = 不覆盖, 走 config_path() 现算。
+# 走 set_config_path() 设/清, 别直接改这个变量 —— 直接改的话没法区分
+# "设成了和默认值一样的路径" 与 "根本没设"。
+_CONFIG_PATH_OVERRIDE = None
+
+
+def set_config_path(path=None):
+    """显式指定 config.json 路径 (测试隔离用); 传 None 还原成现算"""
+    global _CONFIG_PATH_OVERRIDE
+    _CONFIG_PATH_OVERRIDE = path
+
+
+def config_path() -> str:
+    """config.json 的当前路径
+
+    默认现算 —— 写成模块级常量的话, import 时求值一次就固定住了, 之后改
+    WEBTOOL_DIR 读到的还是老路径。
+
+    set_config_path() 显式指定过就用它 (测试隔离把配置写到临时目录)。
+    """
+    if _CONFIG_PATH_OVERRIDE:
+        return _CONFIG_PATH_OVERRIDE
+    return str(USER_DIR / 'config.json')
+
+
+class _StoreModule(ModuleType):
+    """让 CONFIG_PATH 成为一个"动态且可赋值"的模块属性
+
+    - 读: 现算 (config_path()), 反映当下的 WEBTOOL_DIR
+    - 写: 记成显式覆盖 (测试隔离把配置写到临时目录就是这么干的)
+
+    只做 CONFIG_PATH 一个名字; 其余属性照旧走模块默认行为。
+    """
+
+    def __getattr__(self, name):
+        if name == 'CONFIG_PATH':
+            return config_path()
+        raise AttributeError('module %r has no attribute %r' % (__name__, name))
+
+    def __setattr__(self, name, value):
+        if name == 'CONFIG_PATH':
+            set_config_path(value)
+            return
+        ModuleType.__setattr__(self, name, value)
+
+
+sys.modules[__name__].__class__ = _StoreModule
+
+
+# config.json 的解析结果缓存: (stamp, 合并后的 cfg)。stamp = (mtime_ns, size),
+# 文件没动就复用; 动了自动失效。线程安全靠 GIL 下的"整体替换" (元组不可变)。
+_CFG_CACHE = (None, None)
+
+
+def _config_stamp():
+    """config.json 的 (mtime_ns, size); 文件不存在返回 None"""
+    try:
+        st = os.stat(config_path())
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def invalidate_config_cache():
+    """写完 config.json 后调用: 让下一次 load_config 重新读盘"""
+    global _CFG_CACHE
+    _CFG_CACHE = (None, None)
+
+
+def _cache_config(stamp, cfg):
+    """写回缓存 (整体替换, 元组不可变 → 线程安全)"""
+    global _CFG_CACHE
+    if stamp is not None:
+        _CFG_CACHE = (stamp, cfg)
 
 
 # config.json 的键表在 core/config_schema.py (唯一来源): 这里的 DEFAULTS 只是它
@@ -70,9 +146,9 @@ def _migrate_legacy_config():
     - rules.json 顶层废弃的 priority 键顺手删掉
     幂等: 迁过的键不在 config.json 里, 第二次进来什么都不做。
     """
-    if not os.path.exists(CONFIG_PATH):
+    if not os.path.exists(config_path()):
         return
-    raw = _read_json(CONFIG_PATH)
+    raw = _read_json(config_path())
     if not any(k in raw and raw[k] for k in _LEGACY_KEYS):
         return
     try:
@@ -125,7 +201,7 @@ def _migrate_legacy_config():
         # 于是"没迁成"的 proxy_rules 也被删 —— 那才叫数据丢失。
         new_raw = {k: v for k, v in raw.items()
                    if not (k in _LEGACY_KEYS and k not in kept_keys)}
-        _write_json(CONFIG_PATH, new_raw)
+        _write_json(config_path(), new_raw)
         _MIGRATION_NOTES.extend(moved + kept)
     except Exception as e:                     # noqa: BLE001
         # 迁移失败不能让整个工具起不来: 老配置原样保留
@@ -133,17 +209,32 @@ def _migrate_legacy_config():
 
 
 def load_config():
+    """读 config.json 并与默认值合并
+
+    带 mtime 缓存: 这函数一个请求里会被调十几次 (proxy 归一/tls 策略/限速/
+    命令入口各问一次), 每次都读盘+解析+深拷贝默认值 —— 实测一次 GET 白扔
+    ~21ms。文件改了 (mtime/size 变) 自动失效。
+
+    返回的是**副本**: 调用方普遍会就地改 cfg (如 cfg['proxy'] = ...),
+    共享同一份缓存对象会被互相污染。
+    """
+    stamp = _config_stamp()
+    cached = _CFG_CACHE
+    if stamp is not None and cached[0] == stamp:
+        return copy.deepcopy(cached[1])
+
     _migrate_legacy_config()
+    stamp = _config_stamp()      # 迁移可能改过文件, 重新取
     cfg = json.loads(json.dumps(DEFAULTS))  # deep copy
-    if os.path.exists(CONFIG_PATH):
+    if os.path.exists(config_path()):
         try:
-            with open(CONFIG_PATH, encoding='utf-8') as f:
+            with open(config_path(), encoding='utf-8') as f:
                 user = json.load(f)
         except Exception as e:
             # 曾经是 except: pass —— 配置文件写坏了会当"没配"静默跑下去,
             # 用户看到的是"我明明配了却不生效", 却没有一行日志指向这里
             logger.warning('config | 读取失败, 本次全用默认值: %s (%s: %s)',
-                           CONFIG_PATH, type(e).__name__, e)
+                           config_path(), type(e).__name__, e)
             user = None
         if isinstance(user, dict):
             dropped = sorted(k for k in user if k not in _KNOWN)
@@ -161,11 +252,12 @@ def load_config():
                     'config | 键不在白名单, 已忽略: %s —— 拼错了? 还是老版本留下的'
                     '死键? 文件 %s; 删: webtool config unset <键>; 看: webtool '
                     'config list 末尾"没人认的键"',
-                    ','.join(fresh), CONFIG_PATH)
+                    ','.join(fresh), config_path())
         elif user is not None:
             logger.warning('config | 顶层不是对象而是 %s, 已忽略: %s',
-                           type(user).__name__, CONFIG_PATH)
-    return cfg
+                           type(user).__name__, config_path())
+    _cache_config(stamp, cfg)
+    return copy.deepcopy(cfg)
 
 
 def unknown_keys():
@@ -175,7 +267,7 @@ def unknown_keys():
     反复吃那条"键不在白名单"的警告。只读一眼文件, 不碰缓存。
     """
     try:
-        with open(CONFIG_PATH, encoding='utf-8') as f:
+        with open(config_path(), encoding='utf-8') as f:
             user = json.load(f)
     except (OSError, ValueError):
         return []
@@ -184,13 +276,14 @@ def unknown_keys():
     return sorted(k for k in user if k not in _KNOWN)
 
 def save_config(cfg):
-    os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
-    with open(CONFIG_PATH, 'w', encoding='utf-8') as f:
+    os.makedirs(os.path.dirname(config_path()), exist_ok=True)
+    with open(config_path(), 'w', encoding='utf-8') as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)
     try:
-        os.chmod(CONFIG_PATH, 0o600)   # 含密文, 别让同机其他用户读到
+        os.chmod(config_path(), 0o600)   # 含密文, 别让同机其他用户读到
     except OSError:
         pass
+    invalidate_config_cache()           # 写完立刻失效, 别让缓存里的旧值继续用
 
 
 def _rule_syntax(val):

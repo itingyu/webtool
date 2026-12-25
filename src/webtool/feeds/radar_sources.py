@@ -11,7 +11,7 @@ import json
 import re
 import time
 
-from webtool.core.paths import user_path
+from webtool.paths import user_path
 from webtool.radar.template import parse_params
 
 FILE = 'feed_radar.json'

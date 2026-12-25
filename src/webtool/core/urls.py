@@ -1,7 +1,7 @@
 """URL 归一化工具类
 
 同一 URL 在去重、黑名单、可注册域判定、路由反查等场景需要不同的"归一",
-此前散在 feed/blocklist/merge/transport/zen/radar 各写一份正则。这里按
+此前散在 feed/blocklist/merge/transport/radar 各写一份正则。这里按
 语义拆成独立函数, 命名即用途, 避免再出现"归一化"的五种变体。
 
     norm_key   去重键: 去 www./大小写/query/fragment/尾斜杠
@@ -89,7 +89,7 @@ def is_serp_url(u):
     """是不是搜索引擎自己的结果页 (不能当正文/资料)
 
     `search` 偶尔会把引擎的翻页/相关搜索页当成一条结果吐出来 (sogou 的
-    "相关资讯"卡片就是典型)。这类 URL 抓回去只有标题列表, 用在 ask/crawl
+    "相关资讯"卡片就是典型)。这类 URL 抓回去只有标题列表, 用在 crawl
     里会直接污染答案, 所以统一在结果集入口剔除。
     """
     try:

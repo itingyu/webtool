@@ -42,9 +42,9 @@ _CFG_CACHE = (None, None)        # (stamp, cfg dict | None)
 def _config():
     """config.json 全量 (mtime 缓存); 读不到返回 {}。"""
     global _CFG_CACHE
-    from webtool.net.proxy.store import CONFIG_PATH
+    from webtool.net.proxy.store import config_path
     try:
-        st = os.stat(CONFIG_PATH)
+        st = os.stat(config_path())
         stamp = (st.st_mtime_ns, st.st_size)
     except OSError:
         stamp = None

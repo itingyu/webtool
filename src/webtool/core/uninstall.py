@@ -23,9 +23,9 @@ from webtool.core import config_data
 
 # 删了就没了: 保险库密钥、手写规则、自定义站点、插件清单
 PRECIOUS = ('secret.key', 'rules.json', 'config.json', 'plugins.json',
-            'sites', 'filters.json', 'feeds.json', 'zen.json')
+            'sites', 'filters.json', 'feeds.json')
 # 跑起来会自己长回来的
-REGEN = ('cache', 'state.json', 'sticky.json', 'feed_state.json',
+REGEN = ('cache', 'state.json', 'feed_state.json',
          'feed_health.json')
 
 

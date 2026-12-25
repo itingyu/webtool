@@ -13,7 +13,7 @@ import urllib.parse
 from webtool.core.resilient import fetch as rfetch
 from webtool.engines.sites import _headers
 
-from webtool.core.paths import user_path
+from webtool.paths import user_path
 
 
 def _sites_dir():

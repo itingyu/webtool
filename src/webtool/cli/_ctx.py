@@ -1,4 +1,4 @@
-"""cli 命令共享 plumbing: 输出格式归一 / --think 归一 / 数据命令执行器 / 全局 _CTX
+"""cli 命令共享 plumbing: 输出格式归一 / 数据命令执行器 / 全局 _CTX
 
 各命令按域拆进 cli/commands/*, 共享部分都从这里取。本模块**不 import app**,
 避免与 app.py 形成循环 (app.py 在底部 import 各命令模块完成注册)。
@@ -22,9 +22,8 @@ from webtool.render.output import FORMATS, emit
 logger = get_logger(__name__)
 
 
-__all__ = ['Fmt', 'Output', 'NoProxy', 'NoCache', '_norm_fmt', '_THINK_OFF',
-           'DEFAULT_THINK', '_norm_think', '_run', '_CTX', '_do', '_entry_fn',
-           '_argv_format']
+__all__ = ['Fmt', 'Output', 'NoProxy', 'NoCache', '_norm_fmt',
+           '_run', '_CTX', '_do', '_entry_fn', '_argv_format']
 
 Fmt = typer.Option(None, '-f', '--format',
                    help='输出格式 json/text/markdown (大小写不敏感; md=markdown, txt=text)')
@@ -48,25 +47,6 @@ def _norm_fmt(v, default):
     if x not in FORMATS:
         raise _UsageError(f'未知输出格式 {v!r}; 可用: {", ".join(sorted(FORMATS))}'
                           f' (别名 md=markdown, txt=text)')
-    return x
-
-_THINK_OFF = ('off', 'none', 'no')
-
-DEFAULT_THINK = 'medium'
-
-def _norm_think(v):
-    """归一化 --think 取值 → 上游 reasoning_effort
-
-    **不预判合法值**: 可选值随模型而异 (有的只认 low/medium/high, 有的还收
-    none/minimal/xhigh, 有的压根不吃这个字段), 上游自己的清单才是唯一权威 ——
-    客户端写死一套只会把"其实能用"的值挡在门外。
-    不填 → 默认 medium (随手要一个默认强度); 显式 off/none → 不带该字段。
-    """
-    if v is None:
-        return DEFAULT_THINK
-    x = v.strip()
-    if not x or x.lower() in _THINK_OFF:
-        return None
     return x
 
 def _run(data_cmd, fn, fmt, output, no_cache, no_proxy, fmt_default='text'):
@@ -132,8 +112,8 @@ def _run(data_cmd, fn, fmt, output, no_cache, no_proxy, fmt_default='text'):
                 raise _UsageError(deps.install_hint(e.name or ''))
         out = buf.getvalue()
         if rc not in (0, None):
-            # 命令已经跑出报告了, 退出码只是"有没有可用结果"的判据 (如 zen
-            # --check 全挂) —— 别因为退出码非零就把人要看的报告丢掉。
+            # 命令已经跑出报告了, 退出码只是"有没有可用结果"的判据 ——
+            # 别因为退出码非零就把人要看的报告丢掉。
             if out.strip():
                 emit(out, args.format, output)
             return rc
@@ -176,10 +156,9 @@ def _do(name):
 def _entry_fn(name):
     def fn(args, cfg):
         import importlib
-        mod = {'zen': ('cli.zen', 'do_zen'), 'fetch': ('pipeline.fetch', 'do_fetch'),
+        mod = {'fetch': ('pipeline.fetch', 'do_fetch'),
                'site': ('cli.sitesearch', 'do_site'),
                'rank': ('pipeline.rank', 'do_rank'),
-               'ask': ('cli.ask', 'do_ask'),
                'crawl': ('cli.crawl', 'do_crawl'),
                'feed': ('feeds.command', 'do_feed')}[name]
         m = importlib.import_module('webtool.' + mod[0])

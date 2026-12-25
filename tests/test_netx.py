@@ -22,7 +22,6 @@ sys.path.insert(0, os.path.join(ROOT, 'src'))
 
 WEBTOOL_DIR = tempfile.mkdtemp(prefix='netx-test-')
 os.environ['WEBTOOL_DIR'] = WEBTOOL_DIR
-os.environ['WEBTOOL_LLM'] = 'on'   # zen 相关断言需要显式开启
 for _k in ('WEBTOOL_SECRET_KEY',):
     os.environ.pop(_k, None)
 
@@ -224,7 +223,7 @@ out2 = subprocess.run(
 # resolve_auth 允许出现在这几处, 各有明确理由:
 #   secrets_store.py — 定义处
 #   netx.py          — 统一层的归一入口
-#   net/http.py     — build_opener 是 urllib 侧的公共出口, zen/mcpclient/
+#   net/http.py     — build_opener 是 urllib 侧的公共出口, mcpclient/
 #                      sogou/gnews 都直接调它, 补密码必须发生在这里
 #   net/transport.py — _get_once 是预热/降级梯的深层出口, 保留兜底
 #   net/proxy/pool.py — proxy set/test 的 CLI 路径, 要在报错前先补全
@@ -463,13 +462,10 @@ for f in glob.glob(os.path.join(ROOT, 'src/webtool/engines/*.py')):
             eng_bad.append(f'{os.path.basename(f)}:{i}')
 check(not eng_bad, '引擎建会话都传了目标 URL', str(eng_bad))
 
-print('\n=== 15. 残留直连审计 (本轮补挖出来的几处) ===')
-# zen: call_zen_retry 曾经写死 proxy=None, 失败后调用方再走一遍代理 ——
-# 标准"先直连、失败换代理"。且 fetch_models 也不传, 于是"能聊天但拉不到
-# 模型清单"。两处都必须按 cfg 走。
+print('\n=== 15. 残留直连审计 ===')
 import inspect                                  # noqa: E402
-from webtool.cli import zen as _zen             # noqa: E402
 from webtool.cli import app as _app              # noqa: E402
+from webtool.cli import app as _cli_app          # noqa: E402
 from webtool.pipeline import fetch as netfetch        # noqa: E402
 import importlib                                # noqa: E402
 # radar/__init__.py 把 instances/routes/rules re-export 成同名函数, 属性遮蔽了
@@ -477,122 +473,10 @@ import importlib                                # noqa: E402
 _ri = importlib.import_module('webtool.radar.instances')
 _ro = importlib.import_module('webtool.radar.official')
 _rr = importlib.import_module('webtool.radar.routes')
-_zen_src = inspect.getsource(_zen.call_zen_retry)
-check('proxy=None)' not in _zen_src,
-      'call_zen_retry 不再写死 proxy=None 直连', _zen_src[-120:].strip()[:80])
-check('_route(cfg' in _zen_src or '_route(' in _zen_src,
-      'call_zen_retry 的线路来自 _route (cfg + 路由表)')
-check(hasattr(_zen, 'call_zen_on_route'),
-      "zen 的按配置入口叫 call_zen_on_route (名字不再宣称 failover)")
-_m_src = inspect.getsource(_zen.fetch_models_detail)
-check('proxy = _route(cfg, models_url, verbose=True)' in _m_src,
-      'fetch_models_detail 模型清单与对话请求走同一条线路')
-check('def fetch_models(' in inspect.getsource(_zen.fetch_models) and
-      'fetch_models_detail(' in inspect.getsource(_zen.fetch_models),
-      'fetch_models 仍可用 (id 列表, 薄封装在 detail 之上)')
-# ── 三个改过的坑, 各留一条回归断言 ──────────────────────────────
-# 1) 布尔标志声明顺序: '--no-x/--x' 会让 --x 解析成 False (Typer 语义颠倒),
-#    实测确认过; 心跳开关必须"正名在前"。
-_app_src = (inspect.getsource(_app)
-            + inspect.getsource(
-                __import__('webtool.cli.commands.data', fromlist=['x']))
-            + inspect.getsource(
-                __import__('webtool.cli.commands.zenapp', fromlist=['x'])))
-for _flag in ("'--live/--no-live'", "'--reasoning/--no-reasoning'"):
-    check(_flag in _app_src, f'app.py 布尔标志写法正确 {_flag}')
-# 2) 退出码非零时不能把报告丢掉 (zen --check 全挂时人得看得到表)
+# 退出码非零时不能把报告丢掉
 _run_src = inspect.getsource(_app._run)
 check('if out.strip():' in _run_src and 'emit(out' in _run_src,
       '_run 在非零退出码下也把已生成的报告 emit 出去')
-# 3) 思考不是错误流: 人在终端时思考与回答都走 stdout, 重定向才分流
-_dz_src = inspect.getsource(_zen._do_zen)
-check('reason_sink = sys.stdout if tty else sys.stderr' in _dz_src,
-      'zen 展示层: 终端里思考走 stdout, 仅重定向时才让出 stdout')
-# ===== 粘性会话: 整点轮换 (同一小时内复用, 跨整点换新) =====
-import tempfile as _tf                                  # noqa: E402
-import time as _tm                                      # noqa: E402
-from webtool.cli import zenproto as _zp                 # noqa: E402
-_zd = _tf.mkdtemp()
-_sp = os.path.join(_zd, 'sticky.json')
-_new = lambda: _zp.StickySession(period=3600, path=_sp)  # noqa: E731
-_ss1 = _new()
-check(_ss1.ses_id == _new().ses_id, 'sticky: 同一小时内跨进程复用同一个 ses_id')
-_h1 = _ss1.headers()
-check(_h1['x-opencode-session-id'] == _ss1.ses_id
-      and _h1['x-opencode-session'] == _ss1.ses_id, 'session-id 与 session 同值')
-check(_ss1.headers()['x-opencode-request'] != _h1['x-opencode-request'],
-      'msg/request id 逐请求换新 (不跟着 sticky)')
-with open(_sp, encoding='utf-8') as _f:
-    _d = json.load(_f)
-check(set(_d) == {'session_id', 'bucket', 'created'}, 'sticky 状态含 {id,bucket,created}')
-check(_d['bucket'] == int(_tm.time() // 3600), 'sticky: bucket 即当前小时数 (按整点对齐)')
-_d['bucket'] -= 1                                       # 模拟"上一个整点"
-with open(_sp, 'w', encoding='utf-8') as _f:
-    json.dump(_d, _f)
-check(_new().ses_id != _ss1.ses_id, 'sticky: 跨整点换新 ses_id (按整点, 非满一小时)')
-check(_zp.StickySession(period=3600, path=os.path.join(_zd, 'none.json')).ses_id.startswith('ses_'),
-      'sticky: 状态文件缺失时自建, 不报错')
-
-# ===== zen 免费层闸门契约 (2026-10-14 抓包逐项二分得到, 改动都会掉回 403) =====
-check(_zp._endpoints()[0].endswith('/inference/v1/chat/completions'),
-      'zen 打新推理端点 /inference/v1 (旧 /zen/v1 不给免费层)')
-_dt = {t['function']['name']: t for t in _zp.tools()}
-check(set(_dt) == {'bash', 'read'}, '默认工具集 = bash+read (闸门最小集)', str(sorted(_dt)))
-check(all(len(t['function'].get('description', '')) > 700 for t in _dt.values()),
-      '工具描述是原版全文 (截短会被 403)',
-      str([len(t['function'].get('description', '')) for t in _dt.values()]))
-check(all(t['function'].get('parameters', {}).get('properties') for t in _dt.values()),
-      '工具参数是真 schema, 不是空壳')
-_b = __import__('json').loads(_zp.build_body('big-pickle', 'hi'))
-check(_b['tool_choice'] == 'auto', '默认 tool_choice=auto (闸门判据)')
-check(len(_zp.tools('all')) == 12, 'tools(all) 给全 12 个真机定义')
-_bo = _zen._backoff
-_seq = [_bo(i) for i in (1, 2, 3, 4)]
-# 断言按"基准 ± 抖动"来, 别按相邻比值 —— 抖动 ±25% 时相邻比值最低 1.2,
-# 用 >1.4 判会偶发假失败 (2026-10-15 撞上过一次)
-check(all(abs(x - r) <= r * _zen.RETRY_JITTER + 1e-9
-          for x, r in zip(_seq, (2, 4, 8, 16))),
-      '重试退避基准 2/4/8/16s, 偏差不超 ±25% 抖动', str([round(x, 1) for x in _seq]))
-check(all(_seq[i + 1] > _seq[i] for i in range(3)) and _bo(9) <= 60.0,
-      '退避单调递增且封顶 60s (抖动不打乱次序)')
-check(_bo(1, '30') == 30.0 and _bo(1, '9999') <= 60.0,
-      '服务端 Retry-After 优先, 但封顶 60s')
-
-check('on_reason' in inspect.getsource(_zen.call_zen),
-      'call_zen 有单独的 reason 回调 (不是把思考混进正文)')
-# 真机 13 个头 (2026-10-15 抓包): 头名集合必须一致, 不能少也不能多
-_REAL_HDRS_LOWER = {'authorization', 'content-type', 'user-agent',
-                    'x-opencode-client', 'x-opencode-project',
-                    'x-opencode-request', 'x-opencode-session',
-                    'x-opencode-session-id', 'connection', 'accept', 'host',
-                    'accept-encoding', 'content-length'}
-# 头集以官方 1.19.0 的 MITM 抓包为基准 (2026-10-14/15): 少发/多发都算回归。
-# 我们手写 10 个 (accept-encoding 是后来补的), 另三个不由我们写: host 与
-# content-length http.client 补, connection 被 urllib 写死成 close (真机是
-# keep-alive) —— 加起来就是真机那 13 个头。
-_OUR_HEADERS = {'authorization', 'content-type', 'user-agent',
-                'x-opencode-client', 'x-opencode-project', 'x-opencode-session',
-                'x-opencode-session-id', 'x-opencode-request', 'accept',
-                'accept-encoding'}
-# 库自己加/改的三个: host、content-length 由 http.client 补, connection 被 urllib 写死成 close
-_LIB_HEADERS = {'host', 'content-length', 'connection'}
-_h = {k.lower() for k in _zp.build_headers()}
-check(_h == _OUR_HEADERS, 'zen 手写请求头与官方抓包一致 (10 个',
-      str(sorted(_h ^ _OUR_HEADERS)))
-check(_h | _LIB_HEADERS == _REAL_HDRS_LOWER,
-      '手写 10 + 库补/改的 3 = 真机 13 个, 不多不少')
-_hs = _zp.build_headers(ses_id='ses_test')
-check(_hs['x-opencode-session'] == _hs['x-opencode-session-id'],
-      'x-opencode-session 与 x-opencode-session-id 同值 (真机如此)')
-_zp_ua = inspect.getsource(__import__('webtool.cli.zenproto', fromlist=['x']))
-check(re.search(r"USER_AGENT = 'opencode/\d+\.\d+\.\d+ "
-                r"ai-sdk/provider-utils/\d+\.\d+\.\d+ "
-                r"runtime/bun/\d+\.\d+\.\d+'", _zp_ua) is not None,
-      'UA 三段形状完整 (改版本号时别写残)')
-_m_src2 = inspect.getsource(_zen._print_models)
-check('created' in _m_src2 and 'owned_by' in _m_src2 and
-      '未' not in _m_src2.split('免费层')[0][-40:],
-      '模型表只用接口字段 (id/created/owned_by) + 命名约定的免费层')
 # mcp fetch --via exa/parallel/firecrawl: call_verb 的默认 proxy=None 会让它
 # 直连, 而同一 URL 的本地链走代理 —— 两条出口两种 IP。
 _f_src = inspect.getsource(netfetch._fetch_via_mcp)
@@ -607,69 +491,7 @@ for _fn, _nm in ((_ri.instances, 'instances'),
 check("proxy = proxy or 'auto'" in inspect.getsource(_ro.probe_official),
       'radar.probe_official 的 proxy=None 按 auto 处理')
 
-# ===== zen 请求查看 (--dry-run / --show) 与 --tools 取值 =====
 import contextlib                               # noqa: E402
-import types as _ty                             # noqa: E402
-from webtool.cli import app as _cli_app         # noqa: E402
-_rt = _zp.resolve_tool_names
-check(_rt(None) is None and _rt('min') is None, '--tools 默认/min → 闸门最小集 bash+read')
-check(_rt('all') == 'all', '--tools all → 12 个真机 schema')
-check(_rt('bash,read,grep') == ['bash', 'read', 'grep'] and _rt('bash read') == ['bash', 'read'],
-      '--tools 逗号/空格清单切成名字表')
-_pv = _zp.request_preview('big-pickle', 'hi')
-check(set(_pv) == {'method', 'url', 'headers', 'body'},
-      'request_preview 给 method/url/headers/body 四件')
-check(_pv['method'] == 'POST' and _pv['url'] == _zp._endpoints()[0],
-      '预览用的就是真会发的端点')
-def _hget(headers, name):
-    return next(v for k, v in headers.items() if k.lower() == name.lower())
-
-
-check(_hget(_pv['headers'], 'x-opencode-session-id')
-      == _hget(_pv['headers'], 'x-opencode-session'),
-      '预览头里 session-id 与 session 同值')
-_pv_l = {k.lower() for k in _pv['headers']}
-check(_pv_l == _REAL_HDRS_LOWER, '预览头集合 = 真机 13 个, 不多不少',
-      str(sorted(_pv_l ^ _REAL_HDRS_LOWER)))
-check(list(_pv['headers'])[:10] == ['Authorization', 'Content-Type', 'User-Agent',
-                                    'X-Opencode-Client', 'X-Opencode-Project',
-                                    'X-Opencode-Request', 'X-Opencode-Session',
-                                    'X-Opencode-Session-Id', 'Accept',
-                                    'Accept-Encoding'],
-      '我们手写的 10 个顺序照真机 (request 在 session 前), 头名按 urllib 规范化')
-# 两处与真机必然不同, 且都不是我们选的: 头名大小写 / Connection 被写死成 close
-check(_pv['headers']['Connection'] == 'close',
-      'Connection 被 urllib 写死为 close (真机 keep-alive), 写进 headers 也是死代码')
-_body_len = len(_zp.build_body('big-pickle', 'hi'))
-check(_pv['headers']['Host'] == 'opencode.ai'
-      and _pv['headers']['Content-Length'] == str(_body_len),
-      'Host / Content-Length 由 http.client 补, 值取真 (长度 = 这份体的字节数)')
-_u = _zen._unzipper
-check(_u(None)(b'abc') == b'abc' and _u('identity')(b'abc') == b'abc', '无压缩时不折腾')
-import zlib as _zl
-_gz = _zl.compressobj(9, _zl.DEFLATED, 16 + _zl.MAX_WBITS)
-_ug = _u('gzip')                             # 一个解压器全程复用 (增量)
-check(_ug(_gz.compress(b'data: x')) + _ug(_gz.flush()) == b'data: x',
-      'gzip 压缩流可增量解 (头抄了真机就得能接住)')
-try:
-    _u('br')(b'x')
-    _br_ok = False
-except RuntimeError as e:
-    _br_ok = 'br' in str(e)
-check(_br_ok, 'br/zstd 没有 stdlib 支持 → 明确报错, 不喂乱码')
-check(sorted(t['function']['name'] for t in _pv['body']['tools']) == ['bash', 'read'],
-      '默认预览体 = 闸门最小集 (bash+read)')
-check(len(_zp.request_preview('m', 'p', tool_names='all')['body']['tools']) == 12,
-      '--tools all 的预览体带全 12 个')
-_sv = _zen._show_view
-check(_sv(_ty.SimpleNamespace(dry_run=True)) == 'request'
-      and _sv(_ty.SimpleNamespace(show='headers')) == 'headers',
-      '--dry-run = --show request; --show 认四段')
-check(_sv(_ty.SimpleNamespace(show_body=True)) == 'body'
-      and _sv(_ty.SimpleNamespace(show_text=True)) == 'text',
-      '旧名 --show-body/--show-text 仍映射到对应段')
-check(_sv(_ty.SimpleNamespace()) is None, '没给查看开关 → 正常发请求')
-
 
 def _cli_merged(*argv):
     """stdout+stderr 一起收 (CLI 的错误说明走 stderr)"""
@@ -678,127 +500,12 @@ def _cli_merged(*argv):
         rc = _cli_app.main(list(argv))
     return rc, buf.getvalue() + ebuf.getvalue()
 
-
 def _cli(*argv):
     """进程内跑 CLI, 抓 stdout, 返回 (rc, 输出)"""
     _buf = io.StringIO()
     with contextlib.redirect_stdout(_buf):
         _rc = _cli_app.main(list(argv))
     return _rc, _buf.getvalue()
-
-
-_rc, _o = _cli('zen', 'debug', '来看看')
-check(_rc == 0 and _o.startswith('POST https://')
-      and 'X-Opencode-Session-Id: ses_' in _o        # 预览给的是服务端视角的头名
-      and 'Connection: close' in _o and '"tool_choice": "auto"' in _o,
-      'zen debug: URL + 请求头 (服务端视角) + 请求体 一次看全, 不出网')
-_rc, _o = _cli('zen', 'debug', '来看看', '--show', 'headers')
-check(_rc == 0 and 'Authorization:' in _o and '{' not in _o, 'zen debug --show headers: 只出请求头')
-_rc, _o = _cli('zen', 'debug', '来看看', '-f', 'json')
-check(json.loads(_o)['body']['tools'][0]['function']['name'] == 'bash',
-      'zen debug -f json: 结构可直接管道')
-_rc, _o = _cli('zen', 'debug', '来看看', '--show', 'body')
-check(_rc == 0 and json.loads(_o)['model'] == 'big-pickle', 'zen debug --show body: 结构可解析')
-_rc, _o = _cli('zen', 'debug', '来看看', '--show', 'bogus')
-check(_rc == 2, '--show 传错值报错退出 (不再静默 exit 0)')
-_w = _zen._tool_warn
-check(_w(_ty.SimpleNamespace(tools='min')) is None and _w(_ty.SimpleNamespace(tools='all')) is None,
-      '--tools min/all 不报警')
-check('缺 read' in (_w(_ty.SimpleNamespace(tools='bash,edit')) or ''),
-      '--tools 缺 bash/read → 提醒大概率 403')
-check('工具名不存在' in (_w(_ty.SimpleNamespace(tools='bash,read,nope')) or ''),
-      '--tools 写了不存在的工具名 → 提醒会被丢掉')
-_rc, _o = _cli('zen', 'chat', '-h')      # 布尔对要在 help 里成对出现
-check(_rc == 0 and '--live' in _o and '--no-live' in _o,
-      '--live / --no-live 布尔对能解析')
-
-print('\n=== 思考标签 / 思考强度 / 着色 ===')
-# 混在正文里的思考标签: 标签前是思考, 标签后才是答案
-check(_zen.split_think('想了半天</think>答案在这') == ('想了半天', '答案在这'),
-      'split_think: </think> 前归思考, 后归正文')
-check(_zen.split_think('只有开标签<think>没写完')[1] == '',
-      '只有开标签 (截断) → 整段算思考')
-check(_zen.split_think('干净正文') == ('', '干净正文'), '没有标签原样返回')
-check(_zen.split_think('</think>直接答案') == ('', '直接答案'),
-      '上游只留了闭标签也能剥')
-_s = _zen._ThinkSplitter()
-_parts = []
-for _c in ['abc', '<', 'think', '>', 'zz', '</', 'think', '>', 'done']:
-    _parts += _s.feed(_c)
-_parts += _s.flush()
-check(''.join(t for k, t in _parts if k == 'think') == 'zz'
-      and ''.join(t for k, t in _parts if k == 'text') == 'abcdone',
-      '流式分片: 跨 chunk 的标签也认得出, 标签本身不打出去')
-_s2 = _zen._ThinkSplitter()
-_half = '我刚才在想' + '</thi'          # 尾巴是半个闭标签, 必须扣住
-check(''.join(t for k, t in _s2.feed(_half) if k == 'text') == '我刚才在想',
-      '扣住可能是标签前缀的尾巴, 不吐半截')
-check(''.join(t for k, t in _s2.feed('nk>') if k == 'text') == '',
-      '标签补齐后不把 </think> 当正文')
-# _do_zen 里正文与思考标签的最终定性, 由 split_think 兜底
-_b = _zp.build_body('m', 'p', tool_names=None)
-check(b'reasoning_effort' not in _b, 'build_body 不显式给就不带 reasoning_effort')
-_b = _zp.build_body('m', 'p', tool_names=None, reasoning_effort='xhigh')
-check(json.loads(_b)['reasoning_effort'] == 'xhigh',
-      '--think 的值原样进请求体 (可选值随模型而异, 不预判)')
-check(_cli_app._norm_think(None) == 'medium', '不填 --think → 默认 medium')
-check(_cli_app._norm_think('off') is None and _cli_app._norm_think('none') is None,
-      '--think off/none → 不带该字段')
-check(_cli_app._norm_think('XHigh') == 'XHigh', '取值只去空白, 不改大小写')
-_rc, _o = _cli('zen', 'debug', 'x', '--think', 'xhigh', '-f', 'json')
-check(_rc == 0 and json.loads(_o)['body']['reasoning_effort'] == 'xhigh',
-      'dry-run 预览里能看到 --think 落到请求体')
-_rc, _o = _cli('zen', 'debug', 'x', '-f', 'json')
-check(json.loads(_o)['body']['reasoning_effort'] == 'medium',
-      '不填时请求体里带默认 medium')
-_rc, _o = _cli('zen', 'debug', 'x', '--think', 'off', '-f', 'json')
-check(_rc == 0 and 'reasoning_effort' not in json.loads(_o)['body'],
-      '--think off → 不带该字段')
-check(_zen._blames_effort({'status': 400,
-                           'error_body': 'Unsupported parameter: reasoning_effort'})
-      and not _zen._blames_effort({'status': 400, 'error_body': 'bad tools'}),
-      '只在报错真提到 effort 时才归因到思考强度')
-check(_zen._color_on() is False, '非终端不上色 (测试进程 stdout 不是 tty)')
-
-print('\n=== zen 默认值可配 (命令行 > zen.json > 内置) ===')
-# 命令行是变长参数, 拼一次; 早前 _do_zen 又 join 了一次, 把字符串按**字符**插空格
-_rc, _o = _cli('zen', 'debug', 'hello world', '--show', 'text', '-f', 'json')
-check(json.loads(_o)[1]['content'] == 'hello world',
-      '提示词不被二次 join 拆成单字 (h e l l o)')
-_rc, _o = _cli('zen', 'debug', 'x', '-f', 'json')
-_b = json.loads(_o)['body']
-check(_b['max_tokens'] == _zp.DEFAULT_MAX_TOKENS == 200000,
-      'max_tokens 内置默认 200000')
-check(_b['model'] == 'big-pickle' and _b['tool_choice'] == 'auto',
-      'model/tool_choice 内置默认')
-_zd = os.path.join(WEBTOOL_DIR, 'zen.json')
-with open(_zd, 'w', encoding='utf-8') as _f:
-    json.dump({'zen': {'model': 'mimo-x', 'max_tokens': 8000,
-                       'reasoning_effort': 'high', 'tools': 'all',
-                       'live': False, 'tool_choice': 'auto',
-                       'extra_body': {'thinking': {'type': 'enabled'}}}}, _f)
-from webtool.core import config_data as _CD          # noqa: E402
-_CD.invalidate()
-try:
-    _rc, _o = _cli('zen', 'debug', 'x', '-f', 'json')
-    _b = json.loads(_o)['body']
-    check(_b['model'] == 'mimo-x' and _b['max_tokens'] == 8000
-          and _b['reasoning_effort'] == 'high' and len(_b['tools']) == 12,
-          'zen.json 的 zen 段覆盖内置默认')
-    _rc, _o = _cli('zen', 'debug', 'x', '--max-tokens', '100',
-                   '--think', 'low', '--model', 'y', '-f', 'json')
-    _b = json.loads(_o)['body']
-    check(_b['max_tokens'] == 100 and _b['reasoning_effort'] == 'low'
-          and _b['model'] == 'y', '命令行覆盖 zen.json')
-    _dd = _zp.defaults()
-    check(_dd['live'] is False, 'zen.json 的 live 生效 (默认是否边收边打也可配)')
-    check(_dd['extra_body'] == {'thinking': {'type': 'enabled'}},
-          'extra_body 原样读进来')
-    check(json.loads(_o)['body']['thinking'] == {'type': 'enabled'},
-          'extra_body 并入请求体 (thinking 之类的上游字段由它补)')
-finally:
-    os.remove(_zd)
-    _CD.invalidate()
 
 print('\n=== 线路只有一个决策点: 规则表 ===')
 _ROOT = __import__('pathlib').Path(__file__).resolve().parent.parent
@@ -835,7 +542,6 @@ _NET_CHANNELS = {
     'net/tls.py': 'patch requests 会话的证书校验 (桥回 transport)',
     'net/fingerprints.py': '指纹档案: 导 curl_cffi 类型字面量, 不出网',
     'net/http.py': 'urllib 通道本体 (transport 备胎/探活)',
-    'engines/sogou.py': 'PC cffi / urllib / 移动端 三通道',
     'net/netx.py': '决策层 + 参考通道 netx.get (当前无生产调用者)',
     'net/transport.py': '主通道: 指纹会话 + 降级梯 + 拦截判定',
     'net/adapters.py': 'requests 兼容适配器: 桥到 transport.request (转发, 不自己出网)',

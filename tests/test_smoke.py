@@ -21,13 +21,13 @@ MODULES = [
     'webtool.pipeline.search', 'webtool.pipeline.rank', 'webtool.pipeline.merge',
     'webtool.pipeline.topup',
     'webtool.net.transport', 'webtool.net.proxy', 'webtool.net.captcha', 'webtool.net.spa',
-    'webtool.net.tls', 'webtool.net.http', 'webtool.net.connectivity', 'webtool.net.stream',
+    'webtool.net.tls', 'webtool.net.http', 'webtool.net.connectivity',
     'webtool.net.fingerprints', 'webtool.net.pacing', 'webtool.net.adapters',
     'webtool.net.rules', 'webtool.net.rules.router', 'webtool.net.rules.loader',
     'webtool.render.render', 'webtool.render.hotrender', 'webtool.render.output',
     'webtool.feeds.command', 'webtool.feeds.sources', 'webtool.feeds.parse', 'webtool.feeds.fetch', 'webtool.feeds.cards', 'webtool.radar', 'webtool.radar.race', 'webtool.radar.template',
     'webtool.radar.routes', 'webtool.radar.instances',
-    'webtool.radar.official', 'webtool.radar.instances_cfg', 'webtool.cli.zen',
+    'webtool.radar.official', 'webtool.radar.instances_cfg',
     'webtool.cli.sitesearch', 'webtool.pipeline.fetch', 'webtool.engines.extractors',
     'webtool.engines.boilerplate',
     'webtool.filters.blocklist', 'webtool.filters.adfilter', 'webtool.pipeline.query_ops',
@@ -38,7 +38,6 @@ MODULES = [
     'webtool.net.mcpclient', 'webtool.cli.mcp', 'webtool.engines.exa',
     'webtool.net.download', 'webtool.net.download.transfer',
     'webtool.net.download.resume', 'webtool.net.download.progress',
-    'webtool.cli.zen.think', 'webtool.cli.zen.client',
 ]
 
 fails = []

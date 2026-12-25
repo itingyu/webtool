@@ -581,13 +581,17 @@ def _fetch_one(url, args, cfg, proxy, timeout, extract_mode='auto'):
     t0 = time.time()
     # via 进 key: 同一 URL 走本地链与走远程 reader 是两种产出, 共用缓存会串
     # 尾部的提取代数: 提取链换算法后要作废旧缓存, 否则公布出去的是上次的垃圾正文
+    # profile 也必须进 key: 换 TLS 指纹档案后同一个 URL 的结果可能天差地别
+    # (浏览器档案拿到的正文, 被反爬的默认档案拿到的是验证页) —— 共用缓存
+    # 会让"换个指纹重试"完全无效, 直接吐出上一次的失败结果。
     ckey = (f'{url}|{args.format}|{args.max_chars}|'
             f'{getattr(args, "via", "") or "local"}|{_EXTRACT_GEN}'
             f'|{extract_mode}|{getattr(args, "pdf_pages", "") or ""}'
             f'|{"s" if getattr(args, "structured", False) else ""}'
             f'|{getattr(args, "fields", "") or ""}'
             f'|{"l" if getattr(args, "links", False) else ""}'
-            f'|{"1" if getattr(args, "links_same_host", True) else "0"}')
+            f'|{"1" if getattr(args, "links_same_host", True) else "0"}'
+            f'|p={getattr(args, "profile", "") or "auto"}')
     cached = None if (args.no_cache or args.raw) else cache.get(cfg, 'fetch', ckey)
     if cached is not None:
         # metadata 只在 --with-metadata 时对外暴露, 但要一直留一份在缓存里 ——
@@ -699,7 +703,9 @@ def _fetch_one(url, args, cfg, proxy, timeout, extract_mode='auto'):
             if args.with_metadata and args.format == 'json':
                 out['metadata'] = meta
             _attach_struct(out, html, url, args)
-            cache.put(cfg, 'fetch', ckey, dict(out, _meta=meta))
+            if not args.no_cache:
+                # --no-cache = 这次不落盘 (见 pipeline/search.py 同样的处理)
+                cache.put(cfg, 'fetch', ckey, dict(out, _meta=meta))
             out['cache'] = 'miss'
             return out
     if js_shell:
@@ -728,7 +734,8 @@ def _fetch_one(url, args, cfg, proxy, timeout, extract_mode='auto'):
         out['metadata'] = meta
     _attach_struct(out, html, url, args)
     if out['content']:
-        cache.put(cfg, 'fetch', ckey, dict(out, _meta=meta))
+        if not args.no_cache:
+            cache.put(cfg, 'fetch', ckey, dict(out, _meta=meta))
     else:
         out['hint'] = 'extract empty: try --format html --raw or site needs JS'
     out['cache'] = 'miss'

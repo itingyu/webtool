@@ -1,7 +1,7 @@
 """webtool CLI (typer)
 
 约定:
-- 数据命令 (search/fetch/site/rank/feed/zen) 的 print 输出统一捕获后走 emit,
+- 数据命令 (search/fetch/site/rank/feed) 的 print 输出统一捕获后走 emit,
   支持 -f/-o 落盘; 管理命令 (proxy/engines/cache/blocklist/config/plugins) 也支持
   -f/-o, 由 cli/adminfmt.py 把它们吐出的 JSON 转成目标格式
 - -f 大小写不敏感, md=markdown, txt=text; 非法值直接报错退出 (不静默回落);
@@ -86,7 +86,7 @@ def main(argv=None):
     # (真卡在 C 调用/线程 join 里时, 这是唯一能停下来的路)。见 core/shutdown。
     from webtool.core import shutdown as _shutdown
     _shutdown.install()
-    # -v/-V/--version 在 click 解析前先扫: 放在子命令后面 (webtool zen --version)
+    # -v/-V/--version 在 click 解析前先扫: 放在子命令后面 (webtool search --version)
     # click 会当作未知选项报错, 而用户想看的只是版本号。
     # pkg 透传除外 —— 它后面的 -v/--version 是子命令的参数, 不能截
     if _fp.wants_version(argv):
@@ -96,11 +96,6 @@ def main(argv=None):
     if _fp.wants_help(argv):
         print(_fp.help_text())
         return 0
-    # 需要大模型的命令默认关闭: 连模块都不加载, 更不会出现在帮助里
-    from webtool.core.features import DISABLED, llm_enabled
-    if _top_command(argv) in ('ask', 'zen') and not llm_enabled():
-        print(f'webtool: {DISABLED}', file=sys.stderr)
-        return 2
     _load_commands(_top_command(argv))
     try:
         # 首次启动补齐缺失的用户配置文件 (主要是 rules.json) —— 装完就有一份
@@ -151,11 +146,10 @@ _COMMANDS_LOADED = set()
 # 顶层命令 → 定义它的模块。只为"这次真的要跑/要看帮助的那一个"付 import 钱:
 # 全量导入约 200ms, 而 `feed -h` 用不上 data/media 那些。
 _CMD_MODULE = {
-    'search': 'data', 'fetch': 'data', 'ask': 'data',
+    'search': 'data', 'fetch': 'data',
     'crawl': 'data',
     'rank': 'data',
     'feed': 'feedapp',
-    'zen': 'zenapp',
     'render': 'renderapp',
     'intercept-log': 'intercept',
     'proxy': 'maintenance', 'pkg': 'maintenance',
@@ -184,7 +178,7 @@ def _load_commands(wanted=None):
         _load_module(mod)
         return
     for name in ('data', 'feedapp', 'intercept', 'maintenance',
-                 'renderapp', 'zenapp'):
+                 'renderapp'):
         _load_module(name)
 
 
@@ -195,6 +189,18 @@ if __name__ == '__main__':
     sys.exit(_pkg_main())
 
 # 兼容再导出: 老代码/测试从 app 模块取这些内部名
-from webtool.cli._ctx import _run, _entry_fn, _norm_fmt, _norm_think  # noqa: E402,F401
-from webtool.cli.commands.maintenance import _pip_proxy_env, _pip_route_note  # noqa: E402,F401
+# 注意: pip helper 从 cli.pipenv 取, 不是 cli.commands.maintenance —— 后者反向
+# import 本模块, 从那里取会成环 (单独 import maintenance 直接 ImportError),
+# 且会让 maintenance 每次启动都被加载, 架空下面的惰性加载。
+# pipenv 本身也走 __getattr__ 懒加载: 它会拖进 logging.handlers (~160ms),
+# 而绝大多数命令 (search/fetch/...) 压根不碰 pip helper。
+from webtool.cli._ctx import _run, _entry_fn, _norm_fmt  # noqa: E402,F401
+
+
+def __getattr__(name):
+    """模块级懒加载 (PEP 562): 只在真的取到 pip helper 时才 import pipenv"""
+    if name in ('_pip_proxy_env', '_pip_route_note'):
+        from webtool.cli import pipenv
+        return getattr(pipenv, name)
+    raise AttributeError('module %r has no attribute %r' % (__name__, name))
 

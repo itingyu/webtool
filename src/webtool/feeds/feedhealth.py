@@ -13,7 +13,7 @@ import json
 import os
 import time
 
-from webtool.core.paths import user_path
+from webtool.paths import user_path
 
 
 def _path():

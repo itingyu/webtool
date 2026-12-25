@@ -44,6 +44,7 @@ import abc
 import dataclasses
 import datetime
 import json
+import logging
 import os
 import threading
 import time
@@ -162,6 +163,8 @@ class Interceptor(abc.ABC):
 _LOCK = threading.Lock()
 _INST = {}                      # 类对象 → 实例 (插件热重载换了类, 自然换新实例)
 _ERR = {}                       # 插件名 → 加载/运行错误 (让 describe 看得见)
+_log = logging.getLogger(__name__)
+
 _MISSING = {}                   # 配置有、代码缺的插件 (静默跳过, 不报错)
 _CODE = {}                      # 代码内注册 (测试/临时插件): name → 类
 _EXT = {}                       # 外部插件实例: name → ExternalInterceptor
@@ -520,8 +523,10 @@ def log(ctx, hit=None, action='blocked', detail=''):
                 pass
             with open(p, 'a', encoding='utf-8') as f:
                 f.write(line)
-    except Exception:                      # noqa: BLE001
-        pass
+    except Exception as e:                 # noqa: BLE001
+        # 账本写不进去不能让拦截本身失败; 但完全静默时, "冷却看着像没生效"
+        # 这类问题将没有任何线索可查。
+        _log.debug('拦截账本写入失败 path=%s: %r', log_path(), e)
 
 
 def reset():

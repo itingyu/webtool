@@ -9,25 +9,28 @@
 新增一类配置: 在本模块加一个 load_xxx() 包装 load(section, default_file),
 并在 src/webtool/data/ 下建对应的 json。
 """
-import os
 from pathlib import Path
 
 from webtool.core import jsonfmt
+from webtool.paths import UserDir
 
 DATA_DIR = Path(__file__).parent.parent / 'data'   # 打包数据统一在包根 webtool/data/
 # 用户目录单一来源: config / proxy / secrets_store 都从这里取,
-# WEBTOOL_DIR 可把整份用户状态隔离到别处 (测试、多实例并行)
-USER_DIR = Path(os.environ.get('WEBTOOL_DIR', '~/.webtool')).expanduser()
+# WEBTOOL_DIR 可把整份用户状态隔离到别处 (测试、多实例并行)。
+# 用代理而非模块级常量: 常量在 import 时求值一次, 之后改环境变量不生效 ——
+# 而测试正是在 import 之后才设 WEBTOOL_DIR 的。
+USER_DIR = UserDir()
 
 # geo 数据 (geosite/geoip) 的**用户侧**落地目录。包内 data/geo/ 自带一份,
 # 首次运行由 bootstrap 复制过来; `webtool proxy geo update` 也只更新这里这份 ——
 # 包目录在 site-packages 里, pip 升级整棵替换, 不是放"会变的数据"的地方。
-USER_GEO_DIR = USER_DIR / 'geo'
+def user_geo_dir() -> Path:
+    return USER_DIR / 'geo'
 
 
 def user_geo_path(kind):
     """用户目录下 geo 数据的默认路径。kind: 'geosite' | 'geoip'"""
-    return USER_GEO_DIR / f'{kind}.dat'
+    return user_geo_dir() / f'{kind}.dat'
 
 
 _CACHE = {}          # (section, filename, user_file) -> (stamp, value)
@@ -60,9 +63,27 @@ def load(section, filename, user_file=None, use_cache=True):
     _CACHE[key] = (stamp, value)
     return value
 
+# 配置失效的旁观者: 别处若也缓存了由本项目配置派生的东西 (如插件表),
+# 在此登记一个无参回调即可被一并清掉。用回调而非直接 import, 避免
+# config_data (底层) 反向依赖 plugins (上层)。
+_INVALIDATORS = []
+
+
+def on_invalidate(fn):
+    """登记"配置变了要清自己缓存"的回调; 重复登记同一函数只算一次"""
+    if fn not in _INVALIDATORS:
+        _INVALIDATORS.append(fn)
+    return fn
+
+
 def invalidate():
     """清空缓存, 下次 load 全量重读 (外部批量改配置后调用)"""
     _CACHE.clear()
+    for fn in list(_INVALIDATORS):
+        try:
+            fn()
+        except Exception:                     # noqa: BLE001 旁观者坏了别影响主路径
+            pass
 
 def get(path, default=None, filename='config.json'):
     """读单值, 路径形如 'ranking.semantic_threshold': load('ranking','config.json')"""

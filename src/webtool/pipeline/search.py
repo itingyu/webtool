@@ -204,7 +204,10 @@ def _do_search(args, cfg, filter_ad=True):
         else:
             from webtool.filters.adfilter import mark_ads
             mark_ads(rs)
-        cache.put(cfg, 'search', ckey, rs)      # 每引擎一个 key, 互不打架
+        if not args.no_cache:
+            # --no-cache 是"这次不落盘", 不是"只是不读": 写了的话, 这些条目
+            # 会被后续不带 --no-cache 的运行命中, 与用户预期相反
+            cache.put(cfg, 'search', ckey, rs)  # 每引擎一个 key, 互不打架
         return rs, 'fresh', n_ad
 
     got = {}
@@ -249,7 +252,7 @@ def _do_search(args, cfg, filter_ad=True):
     # ①link 包装链的真实域名只有解码后才知道, 黑名单按真域判定才不漏
     # ②补量的粗去重按真 URL, 不重复计数。不解码则 URL 全是 /link?url=,
     # 去重与黑名单均失效, 故不提供开关。
-    _resolve_sogou_links(results, cfg, proxy)
+    _resolve_sogou_links(results, cfg, proxy, args.no_cache)
 
     # 黑名单先行 (按真域拦截), 再 merge 去重排序:
     # ① 排序只算有资格留下的条目 (不白算被拦的)
@@ -305,7 +308,7 @@ def _do_search(args, cfg, filter_ad=True):
             # 补来的先解码: 引擎翻页给的是 link 包装链 (baidu/sogou),
             # 不解码则黑名单按包装域误判、粗去重按包装 URL 重复计数
             if extra:
-                _resolve_sogou_links(extra, cfg, proxy)
+                _resolve_sogou_links(extra, cfg, proxy, args.no_cache)
             # 补来的进同一合并管线 (dedupe 会在下一轮统一做, 这里先粗去重)
             for r in extra:
                 if r.get('url') not in seen_urls:
@@ -351,7 +354,7 @@ def _do_search(args, cfg, filter_ad=True):
                     continue
                 per_engine[eng] = status
                 ad_filtered += n_ad
-                _resolve_sogou_links(rs, cfg, proxy)
+                _resolve_sogou_links(rs, cfg, proxy, args.no_cache)
                 seen = {r.get('url') for r in results}
                 add = [dict(r, engine=eng, fallback=True) for r in rs
                        if r.get('url') not in seen
@@ -450,7 +453,7 @@ def _do_search(args, cfg, filter_ad=True):
 
 
 
-def _resolve_sogou_links(results, cfg, proxy='auto'):
+def _resolve_sogou_links(results, cfg, proxy='auto', no_cache=False):
     """跳转链批量解码成原始 URL
 
     解码器与匹配规则都来自 resolver 插件表 (data/plugins.json):
@@ -478,7 +481,7 @@ def _resolve_sogou_links(results, cfg, proxy='auto'):
             real = resolvers[kind]['fn'](r['url'], proxy=proxy, timeout=timeout)
             # 只有"真的解出了另一个 URL"才写缓存: 解码失败时解码器会把原链原样
             # 返回, 若照单全收就会把跳转链当成解码结果缓存, 之后永久短路
-            if real and real != r['url']:
+            if real and real != r['url'] and not no_cache:
                 cache.put(cfg, 'resolve', r['url'], real)
         return i, real
 

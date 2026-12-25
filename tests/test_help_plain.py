@@ -37,24 +37,16 @@ def main():
         rc, out = run(args + ['-h'])
         assert rc == 0, f'{name}: -h 退出码 {rc}'
         check(name + ' -h', out)
-    # 默认关闭: 顶层帮助不提 ask/zen, 命令入口直接拒绝
+    # 大模型命令已移除: 帮助里不该再出现, 调用应报未知命令
     rc, out = run([])
     assert rc == 0 and 'ask' not in out and 'zen' not in out, \
-        '默认帮助不应出现 ask/zen'
-    print('PASS 默认顶层帮助不含大模型命令')
+        '帮助不应出现 ask/zen'
+    print('PASS 顶层帮助不含已移除的 ask/zen')
     for c in ('ask', 'zen'):
         rc, out = run([c])
-        assert rc == 2 and '大模型功能已关闭' in out, f'{c}: 默认应拒绝 (rc={rc})'
-        check(c + ' 默认关闭', out)
-    # 打开后帮助与子命令仍可用, 且保持纯文本
-    for args in LLM_CASES:
-        name = ' '.join(args)
-        rc, out = run(args + ['-h'], llm=True)
-        assert rc == 0, f'{name}: 开启后 -h 退出码 {rc}'
-        check(name + ' -h (开启)', out)
-    rc, out = run([], llm=True)
-    assert 'ask' in out and 'zen' in out, '开启后帮助应列出 ask/zen'
-    print('PASS 开启后顶层帮助')
+        assert rc != 0, f'{c}: 已移除的命令不该执行成功 (rc={rc})'
+        assert 'ask' not in out.split('No such command')[0] or rc != 0
+        print('PASS %s 已移除 (rc=%d)' % (c, rc))
     for args in ([], ['search']):
         name = ' '.join(args) or '(顶层)'
         rc, out = run(args)

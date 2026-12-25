@@ -1,6 +1,6 @@
 """进程内跑一条 webtool 命令, 拿它的 stdout / JSON 结果
 
-给 `zen --agent` 的工具 (websearch/webfetch) 和 `ask` 复用: 要的是"本仓自己的
+给 crawl 等命令复用: 要的是"本仓自己的
 search / fetch 管线", 但管线入口吃几十个字段的 args 对象, 自己拼等于在本仓里
 复制一份 CLI 契约, 迟早漂 (`search` 已经 29 个字段)。所以直接跑 CLI 本身。
 

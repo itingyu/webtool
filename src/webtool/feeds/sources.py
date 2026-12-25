@@ -8,7 +8,7 @@
 from webtool.core import config_data
 from webtool.core import jsonfmt
 
-from webtool.core.paths import user_path
+from webtool.paths import user_path
 
 
 def feeds_file():

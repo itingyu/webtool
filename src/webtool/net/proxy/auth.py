@@ -4,7 +4,7 @@ import sys
 from webtool.core.secrets_store import (drop_password, redact,
                                         status as secret_status,
                                         store_password)
-from webtool.net.proxy.store import CONFIG_PATH
+from webtool.net.proxy.store import config_path
 
 
 def _ask_password(ref):
@@ -62,7 +62,7 @@ def _setpass(args, cfg):
         print(f'存储失败: {redact(str(e))}', file=sys.stderr)
         return 2
     print(f'{"已新增" if created else "已更新"} {user} 的密码 '
-          f'(密文存于 {CONFIG_PATH} 的 proxy_auth)\n'
+          f'(密文存于 {config_path()} 的 proxy_auth)\n'
           f'用法: webtool proxy set http://{user}@host:port')
     return 0
 

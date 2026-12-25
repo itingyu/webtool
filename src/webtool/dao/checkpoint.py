@@ -6,6 +6,8 @@
 import json
 import os
 
+from webtool.paths import user_path
+
 
 class Checkpoint:
     """批任务断点: 已完成条目记进 ~/.webtool/cache/checkpoint-<名>.json
@@ -15,9 +17,8 @@ class Checkpoint:
     """
 
     def __init__(self, name):
-        self.path = os.path.join(
-            os.path.expanduser('~/.webtool/cache'),
-            'checkpoint-' + name.replace('/', '_') + '.json')
+        self.path = str(user_path(
+            'cache', 'checkpoint-' + name.replace('/', '_') + '.json'))
         self._done = set()
         try:
             with open(self.path, encoding='utf-8') as f:

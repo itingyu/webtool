@@ -238,51 +238,6 @@ def fetch_cmd(url: str = typer.Argument(None, help='要抓取的 URL'),
     a.pdf_pages = pdf_pages
     return _run('data', _do('fetch'), fmt, output, no_cache, no_proxy)
 
-@app.command('ask')
-def ask_cmd(question: list[str] = typer.Argument(None,
-                                                 help='要问的问题, 如 webtool ask "长征九十周年有哪些纪念活动"'),
-            num: int = typer.Option(8, '-n', '--limit',
-                                    help='搜索取多少条 (默认 8)'),
-            sources: int = typer.Option(4, '--sources',
-                                        help='最多读几篇正文 (默认 4; 抓不到正文的退回搜索摘要)'),
-            max_chars: int = typer.Option(4000, '-c', '--max-chars',
-                                          help='单篇正文截断字符数 (默认 4000)'),
-            site: str = typer.Option(None, '-s', '--site',
-                                     help='检索源 (同 search -s, 可混选引擎与站点)'),
-            preset: str = typer.Option(None, '--preset', help='引擎组合预设 (同 search)'),
-            since: str = typer.Option(None, '-S', '--since',
-                                      help='只要这个时间之后的资料 (同 search -S: 7d/2周/2026-10-01)'),
-            until: str = typer.Option(None, '-U', '--until',
-                                      help='只要这个时间之前的资料 (同 search -U)'),
-            all_time: bool = typer.Option(True, '-A', '--all-time',
-                                          help='不限时间 (ask 默认开; 要收窄就加 -S/-U)'),
-            model: str = typer.Option(None, '--model', help='模型 id (默认取 zen.json / big-pickle)'),
-            retries: int = typer.Option(2, '--retries', help='模型调用瞬时故障重试次数'),
-            stream: bool = typer.Option(True, '--stream/--no-stream',
-                                        help='边生成边输出 (json 格式恒不流式)'),
-            fmt: str = Fmt, output: str = Output,
-            no_proxy: bool = NoProxy, no_cache: bool = NoCache):
-    """先检索再作答: 搜索 → 抓正文 → 归纳, 每条结论带来源 URL
-
-    与 `zen` 的区别是**答案必须可核**: 只依据本次检索到的资料作答, 逐条标注
-    [n] 对应文末来源; 检索不到资料就直接回"没查到", 不拿模型记忆充数。
-    """
-    a = _CTX['args']
-    a.question = ' '.join(question).strip() if question else ''
-    a.num = max(1, num)
-    a.sources = max(1, sources)
-    a.max_chars = max(200, max_chars)
-    a.site, a.preset = site, preset
-    a.since, a.until = since, until
-    a.all_time = all_time
-    a.model = model
-    a.system = None
-    a.retries = max(1, retries)
-    a.stream = stream
-    a.think = None
-    a.max_tokens = None
-    return _run('data', _entry_fn('ask'), fmt, output, no_cache, no_proxy)
-
 @app.command('crawl')
 def crawl_cmd(url: str = typer.Argument(None, help='起点 URL'),
               depth: int = typer.Option(2, '-d', '--depth', help='最多跟几层链接 (0=只抓这一页)'),

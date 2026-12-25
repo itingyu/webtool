@@ -14,11 +14,10 @@ import os
 import sys
 
 from webtool.core import config_schema as _schema
-from webtool.core.config_data import USER_DIR
 from webtool.core.secrets_store import redact as _redact
 from webtool.net.proxy import store as _store
 
-CONFIG_PATH = str(USER_DIR / 'config.json')
+
 
 # 键表在 core/config_schema.py (唯一来源: 默认值/说明/校验都在那里), 这里只取
 # 展示用的投影。同一个键写两遍的后果见那个文件的文件头。
@@ -31,7 +30,7 @@ _DEP_ENGINE_PROXY = _schema.DEPRECATED_ENGINE_PROXY
 def load_config():
     cfg = {}
     try:
-        with open(CONFIG_PATH, encoding='utf-8') as f:
+        with open(_store.config_path(), encoding='utf-8') as f:
             cfg = json.load(f)
     except (OSError, ValueError):
         pass
@@ -39,9 +38,10 @@ def load_config():
 
 
 def save_config(cfg):
-    os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
-    with open(CONFIG_PATH, 'w', encoding='utf-8') as f:
+    os.makedirs(os.path.dirname(_store.config_path()), exist_ok=True)
+    with open(_store.config_path(), 'w', encoding='utf-8') as f:
         json.dump(cfg, f, ensure_ascii=False, indent=1)
+    _store.invalidate_config_cache()   # 写完立刻失效, 别让缓存里的旧值继续用
 
 
 def _validate(key, value):
@@ -92,7 +92,7 @@ def handle(args):
         if fmt and fmt != 'json':
             print(json.dumps(rows, ensure_ascii=False, indent=1))
             return 0
-        print(f'配置文件: {CONFIG_PATH}')
+        print(f'配置文件: {_store.config_path()}')
         print()
         for r in rows:
             print(f'  {r["key"]:24} {r["desc"]}')
@@ -125,7 +125,7 @@ def handle(args):
             cfg.pop(args.key.split('.')[0] if args.key == 'engine_proxy'
                     else args.key, None)
         save_config(cfg)
-        print(f'unset {args.key} -> {CONFIG_PATH}')
+        print(f'unset {args.key} -> {_store.config_path()}')
         return 0
 
     if args.action == 'set':
@@ -142,6 +142,6 @@ def handle(args):
         else:
             cfg[args.key] = v
         save_config(cfg)
-        print(f'set {args.key} = {json.dumps(v, ensure_ascii=False)} -> {CONFIG_PATH}')
+        print(f'set {args.key} = {json.dumps(v, ensure_ascii=False)} -> {_store.config_path()}')
         return 0
     return 0

@@ -20,6 +20,8 @@ TTL = {'cookies': 14 * 86400,
 _lock = threading.RLock()   # 可重入: save_* → load() 嵌套持锁
 _mem = None
 _mem_path = None
+_last_written = {}      # path -> 上次写入的序列化内容 (用于跳过无变化的写盘)
+_last_stamp = {}        # path -> 上次写入后的 (mtime_ns, size), 防外部改写被漏看
 
 
 def _path():
@@ -62,16 +64,64 @@ def load():
         return _mem
 
 
+def _probe():
+    """写盘内容指纹: 直接序列化成字符串, 但 cookies 桶的 ts 用定值顶掉
+
+    ts 是"上次落盘时间", 每存必变; 不顶掉的话内容比较永远不等。这里不
+    做 deepcopy (一次 1ms, 比写盘还贵), 改成浅层替换后立刻序列化。
+    """
+    m = dict(_mem)
+    ck = m.get('cookies')
+    if isinstance(ck, dict):
+        m['cookies'] = {
+            k: ({**v, 'ts': 0} if isinstance(v, dict) else v)
+            for k, v in ck.items()
+        }
+    try:
+        return json.dumps(m, ensure_ascii=False)
+    except (TypeError, ValueError):
+        return None
+
+
 def _save_locked():
-    """原子写盘 (调用方持锁)"""
+    """原子写盘 (调用方持锁)
+
+    内容没变就不写: 每次成功请求都会带一次 cookie 落盘, 而 cookie 常常
+    一模一样 —— 每次都把整份 state (实测 21KB) 重写一遍, 纯属白干
+    (mkstemp + 写 + rename, 一次 ~2.8ms)。
+    """
     p = _path()
     d = os.path.dirname(p) or '.'
+    try:
+        payload = json.dumps(_mem, ensure_ascii=False)
+    except (TypeError, ValueError):
+        payload = None
+    # cookies 的 ts 是"上次落盘时间", 每存必变 —— 比内容时把它剔掉,
+    # 否则永远判为"变了", 这个优化就白做了。
+    probe = _probe()
+    if probe is not None and probe == _last_written.get(p):
+        # 还要确认磁盘没被别人动过: 我们记的是"上次我们写的内容", 若外部
+        # 进程改写了文件, 直接跳过会留下别人的版本, 而调用方以为已落盘。
+        try:
+            st = os.stat(p)
+            now = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            now = None
+        if now is not None and now == _last_stamp.get(p):
+            return                  # 内容没变 且 文件还是我们写的那份
     try:
         os.makedirs(d, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=d, prefix='.state-')
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            json.dump(_mem, f, ensure_ascii=False)
+            f.write(payload)
         os.replace(tmp, p)
+        if probe is not None:
+            _last_written[p] = probe
+            try:
+                st = os.stat(p)
+                _last_stamp[p] = (st.st_mtime_ns, st.st_size)
+            except OSError:
+                _last_stamp.pop(p, None)
     except OSError:
         pass
 

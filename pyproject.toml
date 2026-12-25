@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.9"
 license = {text = "MIT"}
 authors = [{name = "itingyu"}]
-keywords = ["web-scraping", "search", "markdown", "llm", "cli"]
+keywords = ["web-scraping", "search", "markdown", "cli"]
 classifiers = [
     "Environment :: Console",
     "Programming Language :: Python :: 3",
