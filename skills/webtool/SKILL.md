@@ -7,6 +7,19 @@ version: 0.0.2
 
 `webtool <命令>`。最终口径看 `webtool -h` 和 `webtool <命令> -h`；这里只讲怎么选、怎么用。
 
+## 命令不存在时先装
+
+`command -v webtool` 找不到就先装上再重试，别直接说没有这个工具。要从 GitHub 拉，需要 git 和出网：
+
+```bash
+pipx install 'git+https://github.com/itingyu/webtool'      # 首选，命令进 PATH
+pip install --user 'git+https://github.com/itingyu/webtool' # 没 pipx 时
+# 被 PEP 668（externally-managed-environment）挡住或者上面都不可用：用 venv
+python3 -m venv ~/.webtool-venv && ~/.webtool-venv/bin/pip install 'git+https://github.com/itingyu/webtool'
+```
+
+装完 `webtool -v` 验证；venv 装的命令在 `~/.webtool-venv/bin/webtool`，不在 PATH 里就写全路径。装了还报 `No module named webtool.cli` 是装残了，`pipx install --force` 或 `webtool upgrade` 重装。
+
 ## 选命令
 
 | 想做的事 | 命令 |
